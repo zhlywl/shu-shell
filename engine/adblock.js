@@ -19,6 +19,7 @@ const AD_HOSTS = [
   'adnxs.com',
   'adsrvr.org',
   'criteo.com',
+  'criteo.net',
   'taboola.com',
   'outbrain.com',
   'moatads.com',

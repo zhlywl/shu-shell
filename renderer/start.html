@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>枢 · 起始页</title>
+    <style>
+      :root {
+        --bg: #edefea;
+        --card: #f6f7f4;
+        --ink: #171a18;
+        --muted: #616a62;
+        --line: #d2d7cd;
+        --brass: #9c6b2f;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.7 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        display: flex;
+        justify-content: center;
+        padding: 72px 24px;
+      }
+      .wrap { width: 100%; max-width: 720px; }
+      h1 {
+        margin: 0;
+        font-size: 30px;
+        letter-spacing: -0.02em;
+        font-weight: 600;
+      }
+      .sub { margin-top: 6px; color: var(--muted); font-size: 13px; }
+      .rule {
+        margin: 26px 0 22px;
+        height: 1px;
+        background: var(--line);
+      }
+      h2 {
+        font: 10px var(--mono);
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin: 26px 0 10px;
+      }
+      ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+      li { margin-bottom: 6px; }
+      li b { color: var(--ink); font-weight: 500; }
+      .links { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      a {
+        display: block;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--ink);
+        text-decoration: none;
+      }
+      a:hover { border-color: var(--brass); }
+      a span { display: block; font: 11px var(--mono); color: var(--muted); margin-top: 2px; }
+      .foot { margin-top: 30px; font: 11px/1.8 var(--mono); color: var(--muted); }
+      #freq a b { font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1 id="logo">枢</h1>
+      <div class="sub">多剖面浏览器壳 · 1.6 · Electron</div>
+      <div class="rule"></div>
+
+      <div id="freqbox" hidden>
+        <h2>常去</h2>
+        <div class="links" id="freq"></div>
+      </div>
+
+      <h2>怎么用</h2>
+      <ul>
+        <li>地址栏输入网址回车。<b>自动判定</b>会先查规则库，未命中就在隐藏窗口里实测各剖面，选得分最高的那个。</li>
+        <li>下方尺子上点任一内核可手动切。切换会重建页面，<b>各剖面的 Cookie 是分开的</b>，需要重新登录。</li>
+        <li>右上<b>规则库</b>可以固定域名到指定内核，规则优先于自动判定。</li>
+        <li>在 Windows 上，兼容核/老标准核可以另开真正的 IE 窗口——那两个剖面目前只是 UA 与会话隔离，不是第二个渲染引擎。</li>
+      </ul>
+
+      <h2>拿来试的站点</h2>
+      <div class="links">
+        <a href="https://www.bing.com">Bing<span>常规现代站点，极速核</span></a>
+        <a href="https://www.icbc.com.cn">工商银行<span>内置规则已是兼容核</span></a>
+        <a href="https://etax.chinatax.gov.cn">电子税务局<span>内置规则已是兼容核</span></a>
+        <a href="https://www.gov.cn">中国政府网<span>观察首屏耗时与资源数</span></a>
+      </div>
+
+      <div class="foot">
+        探针会真实读取：白屏采样率、正文长度、渲染高度、横向溢出、乱码占比、图片失败数、字体回退、首屏耗时。
+        判定结果只写本机，不上传。
+      </div>
+    </div>
+    <script>
+      // 外观从查询参数来：壳把设置里的 Logo 与配色带过来
+      (function () {
+        var q = new URLSearchParams(location.search);
+        var root = document.documentElement;
+        var logo = q.get('logo');
+        var accent = q.get('accent');
+        var bg = q.get('bg');
+        var ink = q.get('ink');
+        if (logo) {
+          document.getElementById('logo').textContent = logo;
+          document.title = logo + ' · 起始页';
+        }
+        if (accent) root.style.setProperty('--brass', accent);
+        if (bg) root.style.setProperty('--bg', bg);
+        if (ink) {
+          root.style.setProperty('--ink', ink);
+          root.style.setProperty('--card', ink === '#171a18' ? '#f6f7f4' : '#1f2225');
+        }
+      })();
+    </script>
+  </body>
+</html>

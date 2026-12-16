@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>乱码页</title>
+    <style>
+      body { margin: 0; font: 14px/1.9 serif; background: #fff; color: #333; }
+      .wrap { max-width: 700px; margin: 40px auto; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h2 id="h"></h2>
+      <p id="b"></p>
+      <p id="c"></p>
+    </div>
+    <script>
+      // 模拟 GBK 页面被当成 UTF-8 解码后的样子
+      const junk =
+        'æ–‡ä»¶å¤¹ ä¸­æ–‡ ç³»ç»Ÿ æŠ¥å‘Š ï¿½ï¿½ï¿½ ä¸å›½ é“¶è¡Œ';
+      document.getElementById('h').textContent = junk;
+      document.getElementById('b').textContent = junk + junk + junk;
+      document.getElementById('c').textContent = junk + junk;
+    </script>
+  </body>
+</html>

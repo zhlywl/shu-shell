@@ -46,8 +46,9 @@ function saveRules(list) {
 /** 域名后缀匹配：a.icbc.com.cn 命中 icbc.com.cn */
 function matchRule(domain, list) {
   const rules = (list || loadRules()).filter(alive);
-  const hit = rules.find((r) => r.enabled && (domain === r.domain || domain.endsWith('.' + r.domain)));
-  return hit || null;
+  return (
+    rules.find((r) => r.enabled && (domain === r.domain || domain.endsWith('.' + r.domain))) || null
+  );
 }
 
 function bumpHit(id) {
