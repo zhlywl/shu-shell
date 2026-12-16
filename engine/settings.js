@@ -165,11 +165,36 @@ function normBranding(raw) {
   };
 }
 
+/**
+ * 读设置文件。
+ *
+ * 两个坑都在真机上撞过：
+ *   1. 记事本 / PowerShell 5.1 存 UTF-8 会带 BOM，JSON.parse 直接抛，
+ *      结果是「用户改了设置，重启后全变回默认」——静默丢配置，最难查。
+ *   2. 手改出了语法错（少个逗号）同样抛，下一次保存还会把原文件覆盖掉，
+ *      用户想回滚都没得回。
+ * 所以：先剥 BOM；解析失败且文件非空，就把原文件改名留证，再走默认值。
+ */
 function load() {
   if (cache) return cache;
+  let raw = '';
   try {
-    cache = sanitize(JSON.parse(fs.readFileSync(file(), 'utf8')));
+    raw = fs.readFileSync(file(), 'utf8');
   } catch {
+    cache = sanitize({});
+    return cache;
+  }
+  const text = raw.replace(/^\uFEFF/, '').trim();
+  try {
+    cache = sanitize(JSON.parse(text || '{}'));
+  } catch {
+    if (text) {
+      try {
+        fs.renameSync(file(), file().replace(/\.json$/, '.bad-' + Date.now() + '.json'));
+      } catch {
+        /* 留不了证也不能挡住启动 */
+      }
+    }
     cache = sanitize({});
   }
   return cache;

@@ -305,6 +305,14 @@ async function attachDocStore(wcId) {
       return;
     }
 
+    // 只缓存 http(s)。曾经把 file:// 的内置页（起始页/壳界面）也存了进去，
+    // 结果是升级后内置页永远显示旧版本——用户看到的是缓存里的那份 HTML，
+    // 而且它不受「清 Cookie / 换分区」影响，极难自查。
+    if (!/^https?:/i.test((request && request.url) || '')) {
+      dbg.sendCommand('Fetch.continueRequest', { requestId }).catch(() => {});
+      return;
+    }
+
     try {
       // 请求阶段：本地有新鲜副本就直接交货，零网络
       if (!responseStatusCode) {

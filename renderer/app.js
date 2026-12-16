@@ -1432,24 +1432,33 @@ function goForward() {
   loadTab(tab, tab.url);
 }
 
-/* ---------------- 内核算尺 ---------------- */
+/* ---------------- 内核切换：分段控件 ---------------- */
 
 function renderRuler() {
   const ruler = $('ruler');
-  const stops = state.profiles
+  const n = state.profiles.length || 1;
+  const segs = state.profiles
     .map(
       (p, i) =>
-        '<button class="stop" data-mode="' + p.id + '" data-index="' + i + '">' +
+        '<button class="seg" data-mode="' + p.id + '" data-index="' + i + '" title="' + p.engine + ' · ' + p.note + '">' +
         '<span class="name">' + p.name + '</span>' +
         '<span class="engine">' + p.engine + '</span>' +
         '</button>',
     )
     .join('');
   ruler.innerHTML =
-    '<div class="scale"><div class="baseline"></div><div class="cursor" id="cursor"></div></div>' +
-    '<div class="stops">' + stops + '</div>';
+    '<div class="segmented" id="segmented" role="tablist">' +
+    '<span class="thumb" id="segThumb" aria-hidden="true"></span>' +
+    segs +
+    '</div>';
 
-  ruler.querySelectorAll('.stop').forEach((btn) => {
+  // 列数随剖面数量走，滑块宽度不能写死成四分之一——以后加第五档不用再改样式
+  const seg = ruler.querySelector('.segmented');
+  if (seg) seg.style.gridTemplateColumns = 'repeat(' + n + ', 1fr)';
+  const thumb = $('segThumb');
+  if (thumb) thumb.style.width = 'calc((100% - 6px) / ' + n + ')';
+
+  ruler.querySelectorAll('.seg').forEach((btn) => {
     btn.addEventListener('click', () => switchMode(btn.dataset.mode));
   });
 }
@@ -1505,11 +1514,14 @@ async function switchMode(mode) {
 function updateRuler() {
   const tab = activeTab();
   if (!tab) return;
+  const n = state.profiles.length || 1;
   const index = Math.max(0, state.profiles.findIndex((p) => p.id === tab.mode));
-  const cursor = $('cursor');
-  if (cursor) cursor.style.left = 12.5 + index * 25 + '%';
-  document.querySelectorAll('.stop').forEach((btn) => {
-    btn.classList.toggle('on', btn.dataset.mode === tab.mode);
+  const thumb = $('segThumb');
+  if (thumb) thumb.style.transform = 'translateX(' + index * 100 + '%)';
+  document.querySelectorAll('.seg').forEach((btn) => {
+    const on = btn.dataset.mode === tab.mode;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
   });
 }
 

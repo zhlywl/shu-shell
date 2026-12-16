@@ -1,6 +1,6 @@
 {
   "name": "shu-shell",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "description": "枢：多剖面浏览器壳（Electron MVP）",
   "main": "main.js",
