@@ -74,4 +74,9 @@ contextBridge.exposeInMainWorld('shu', {
   bossApply: () => ipcRenderer.invoke('boss:apply'),
   privacyClear: () => ipcRenderer.invoke('privacy:clear'),
   sessionFlush: (list) => ipcRenderer.send('session:flush', list),
+  sniffList: (wcId) => ipcRenderer.invoke('sniff:list', wcId),
+  sniffClear: (wcId) => ipcRenderer.invoke('sniff:clear', wcId),
+  sniffDownload: (payload) => ipcRenderer.invoke('sniff:download', payload),
+  onSniff: (cb) => ipcRenderer.on('shell:sniff', (_e, payload) => cb(payload)),
+  onSniffProgress: (cb) => ipcRenderer.on('shell:sniffProgress', (_e, payload) => cb(payload)),
 });

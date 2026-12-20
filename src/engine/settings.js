@@ -47,6 +47,8 @@ const DEFAULTS = {
   restoreSession: true,
   lastSession: [],
   hoverPreview: true,
+  // 资源嗅探默认关：它要额外读网络事件，且不是每个人都想要
+  sniff: false,
   superDrag: true,
   dragSearch: 'https://www.bing.com/search?q=',
   gesturesMap: {},
@@ -160,6 +162,7 @@ function sanitize(raw) {
     restoreSession: r.restoreSession !== false,
     lastSession: (Array.isArray(r.lastSession) ? r.lastSession : []).map(normUrl).filter(Boolean).slice(0, 24),
     hoverPreview: r.hoverPreview !== false,
+    sniff: r.sniff === true,
     superDrag: r.superDrag !== false,
     dragSearch: normUrl(r.dragSearch) || DEFAULTS.dragSearch,
     gesturesMap: normGesturesMap(r.gesturesMap),

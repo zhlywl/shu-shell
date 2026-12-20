@@ -136,6 +136,23 @@
           <p class="tip">导入吃 Chrome / Edge / Firefox / 搜狗 / QQ / 360 导出的书签 HTML，全部同一格式。</p>
         </section>
         <section>
+          <h3>资源嗅探 <em>当前标签</em></h3>
+          <label class="row check">
+            <input type="checkbox" id="sniffOn" />
+            <span>开启嗅探（只记页面已经加载出来的明文流）</span>
+          </label>
+          <div class="statline">
+            <button class="ghost" id="sniffRefresh">刷新</button>
+            <button class="ghost" id="sniffClear">清空</button>
+            <span id="sniffStat">未开启</span>
+          </div>
+          <div class="snifflist" id="sniffList"></div>
+          <p class="tip">
+            只列 mp4 / webm / mp3 / m4a 与明文 m3u8。检测到 EME 加密或播放列表带 #EXT-X-KEY 的资源一律不提供下载，DASH（.mpd）只登记不给下。
+            仅用于个人学习研究，请遵守网站条款与版权。
+          </p>
+        </section>
+        <section>
           <h3>数据</h3>
           <div class="toolgrid">
             <button class="ghost" id="tlClearDoc">清空网页缓存</button>

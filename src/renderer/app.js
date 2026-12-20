@@ -53,6 +53,7 @@ const state = {
     tabFreeze: true,
     freezeAfterSec: 20,
     hoverPreload: true,
+    sniff: false,
     gestures: true,
     discard: true,
     maxLiveTabs: 10,
@@ -170,6 +171,7 @@ function activate(id) {
     ensureView(tab);
   }
   showTab(tab);
+  if ($('tools') && !$('tools').hidden) renderSniff();
   // 首页的「常去」是按使用记录现算的：每次切回来都重画一次，不然装完新记录也不出现
   if (isStart(tab.url) && tab.view) paintFreq(tab.view);
   if (document.activeElement !== $('addr')) $('addr').value = displayUrl(tab.url);
@@ -1416,6 +1418,150 @@ function openTools() {
   updateToolStat();
   renderExt();
   renderBmList();
+  renderSniff();
+}
+
+/* ---------------- 资源嗅探（1.10.0） ---------------- */
+
+const sniffState = { wcId: 0, drm: '', pageUrl: '', items: [], prog: {} };
+
+function sniffSize(n) {
+  const v = Number(n) || 0;
+  if (!v) return '大小未报';
+  if (v < 1024) return v + ' B';
+  if (v < 1024 * 1024) return Math.round(v / 1024) + ' KB';
+  return (v / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function sniffKindName(kind) {
+  return { video: '视频', audio: '音频', hls: 'HLS', dash: 'DASH' }[kind] || kind;
+}
+
+function renderSniff() {
+  const box = $('sniffList');
+  const stat = $('sniffStat');
+  if (!box) return;
+  const tab = activeTab();
+  const on = !!(state.cfg && state.cfg.sniff);
+  if ($('sniffOn')) $('sniffOn').checked = on;
+  if (!on) {
+    if (stat) stat.textContent = '未开启';
+    box.innerHTML = '<div class="sniffempty">打开上面的开关，再刷新页面，页面里的流会出现在这里。</div>';
+    return;
+  }
+  if (!tab || !tab.view) {
+    if (stat) stat.textContent = '当前标签没有页面';
+    box.innerHTML = '';
+    return;
+  }
+  const wcId = wcIdOf(tab);
+  if (sniffState.wcId !== wcId) {
+    sniffState.wcId = wcId;
+    sniffState.items = [];
+    sniffState.drm = '';
+    window.shu.sniffList(wcId).then((r) => {
+      if (!r) return;
+      sniffState.items = r.items || [];
+      sniffState.drm = r.drm || '';
+      paintSniff();
+    });
+  }
+  paintSniff();
+}
+
+function paintSniff() {
+  const box = $('sniffList');
+  const stat = $('sniffStat');
+  if (!box) return;
+  const items = sniffState.items || [];
+  if (stat) {
+    stat.textContent = items.length
+      ? items.length + ' 条' + (sniffState.drm ? ' · 页面含 DRM' : '')
+      : '还没嗅到东西';
+  }
+  if (!items.length) {
+    box.innerHTML = '<div class="sniffempty">这个页面暂时没有可下的明文流。视频站请先点播放，让它真的开始加载。</div>';
+    return;
+  }
+  box.innerHTML = items
+    .map((it, i) => {
+      const enc = it.encrypted;
+      const prog = sniffState.prog[it.url];
+      const stateText = prog ? prog.text : it.note || '';
+      const badge = enc ? '<i class="enc">加密</i>' : '';
+      return (
+        '<div class="sniffrow" data-i="' + i + '">' +
+        '<span class="k">' + escapeHtml(sniffKindName(it.kind)) + '</span>' +
+        '<span class="n" title="' + escapeHtml(it.url) + '">' + escapeHtml(it.name) + '</span>' +
+        badge +
+        '<span class="sz">' + escapeHtml(sniffSize(it.size)) + '</span>' +
+        (stateText ? '<span class="st">' + escapeHtml(stateText) + '</span>' : '') +
+        '<button class="ghost sdl" data-i="' + i + '"' + (enc ? ' disabled title="加密流不提供下载"' : '') + '>下载</button>' +
+        '<button class="ghost scp" data-i="' + i + '">复制直链</button>' +
+        '</div>'
+      );
+    })
+    .join('');
+  box.querySelectorAll('.sdl').forEach((b) => {
+    b.addEventListener('click', () => sniffDownload(Number(b.dataset.i)));
+  });
+  box.querySelectorAll('.scp').forEach((b) => {
+    b.addEventListener('click', () => {
+      const it = sniffState.items[Number(b.dataset.i)];
+      if (!it) return;
+      try {
+        navigator.clipboard.writeText(it.url);
+        note('直链已复制');
+      } catch {
+        note('复制失败');
+      }
+    });
+  });
+}
+
+async function sniffDownload(i) {
+  const it = sniffState.items[i];
+  const tab = activeTab();
+  if (!it || !tab) return;
+  const r = await window.shu.sniffDownload({
+    wcId: sniffState.wcId || wcIdOf(tab),
+    url: it.url,
+    mime: it.mime || '',
+    pageUrl: tab.url,
+  });
+  if (!r) return;
+  if (!r.ok) {
+    note(r.reason || '下载失败');
+    return;
+  }
+  if (r.direct) {
+    note('已加到下载条：' + (r.name || '媒体文件'));
+    const bar = $('dlbar');
+    if (bar && bar.hidden) renderDownloads();
+    if (bar) bar.hidden = false;
+  } else if (r.async) {
+    sniffState.prog[it.url] = { text: '准备中' };
+    paintSniff();
+  }
+}
+
+function onSniffProgress(p) {
+  if (!p || !p.url) return;
+  if (p.state === 'progress') {
+    sniffState.prog[p.url] = { text: '下载 ' + p.done + '/' + p.total };
+  } else if (p.state === 'start') {
+    sniffState.prog[p.url] = { text: '开始下载 ' + (p.name || '') };
+  } else if (p.state === 'done') {
+    sniffState.prog[p.url] = { text: '已存 ' + sniffSize(p.bytes) };
+    note('已保存 ' + p.segments + ' 片，' + sniffSize(p.bytes));
+    renderSniff();
+  } else if (p.state === 'error') {
+    delete sniffState.prog[p.url];
+    note('下载中断：' + (p.message || '未知原因'));
+    renderSniff();
+    return;
+  }
+  if ($('tools') && !$('tools').hidden) paintSniff();
 }
 
 /** 扩展列表：装了什么、跑在哪个分区、是哪个生态的包 */
@@ -1603,6 +1749,48 @@ function bindTools() {
   $('tlClearDoc').addEventListener('click', async () => {
     await window.shu.docClear();
     $('toolStat').textContent = '网页缓存已清空';
+  });
+  if ($('sniffOn')) {
+    $('sniffOn').addEventListener('change', async () => {
+      const on = $('sniffOn').checked;
+      state.cfg.sniff = on;
+      state.cfg = await window.shu.saveSettings({ sniff: on });
+      const tab = activeTab();
+      sniffState.items = [];
+      sniffState.drm = '';
+      if (on && tab && tab.view) {
+        // 已经开着调试的话，让主进程补一次 Network.enable；随后刷一次当前页
+        note('嗅探已开，正在重载当前页以抓全量流');
+        try {
+          tab.view.reload();
+        } catch {
+          /* ignore */
+        }
+      } else {
+        note(on ? '嗅探已开' : '嗅探已关');
+      }
+      renderSniff();
+    });
+  }
+  if ($('sniffRefresh')) $('sniffRefresh').addEventListener('click', () => {
+    const tab = activeTab();
+    if (!tab || !tab.view) return;
+    sniffState.wcId = wcIdOf(tab);
+    window.shu.sniffList(sniffState.wcId).then((r) => {
+      if (!r) return;
+      sniffState.items = r.items || [];
+      sniffState.drm = r.drm || '';
+      paintSniff();
+    });
+  });
+  if ($('sniffClear')) $('sniffClear').addEventListener('click', async () => {
+    const tab = activeTab();
+    const wcId = sniffState.wcId || (tab && tab.view ? wcIdOf(tab) : 0);
+    if (!wcId) return;
+    sniffState.items = [];
+    sniffState.prog = {};
+    await window.shu.sniffClear(wcId);
+    paintSniff();
   });
   $('tlShotView').addEventListener('click', shotViewport);
   $('tlShotFull').addEventListener('click', shotFull);
@@ -2449,6 +2637,18 @@ function bind() {
   });
 
   if (window.shu.onDownload) window.shu.onDownload(onDownload);
+  if (window.shu.onSniff) {
+    window.shu.onSniff((p) => {
+      if (!p || !state.tabs.length) return;
+      const tab = activeTab();
+      if (!tab || !tab.view || wcIdOf(tab) !== p.wcId) return;
+      sniffState.wcId = p.wcId;
+      sniffState.items = p.items || [];
+      sniffState.drm = p.drm || '';
+      if ($('tools') && !$('tools').hidden) paintSniff();
+    });
+  }
+  if (window.shu.onSniffProgress) window.shu.onSniffProgress(onSniffProgress);
   if (window.shu.onNewTab) {
     window.shu.onNewTab((p) => {
       if (p && p.url) addTab(p.url, 'speed');

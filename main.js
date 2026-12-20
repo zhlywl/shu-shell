@@ -15,6 +15,7 @@ const adsubs = require('./engine/adbsub');
 const usage = require('./engine/usage');
 const extensions = require('./engine/extensions');
 const bookmarkFile = require('./engine/bookmarks');
+const sniff = require('./engine/sniff');
 
 /**
  * 要挂扩展的分区。扩展是「每个 session 一份」的：
@@ -685,6 +686,210 @@ function dbgFor(wcId) {
   return wc.debugger;
 }
 
+/* ---------------- 资源嗅探（1.10.0） ---------------- */
+const sniffed = new Set();
+const sniffWired = new Set();
+const sniffPushAt = new Map();
+
+/**
+ * 点「下载」之后：直链交给已有的下载接管；m3u8 先读清单再决定。
+ * 加密（#EXT-X-KEY）/ DASH 在这里就返回明确原因，不会偷偷下个没用的文件。
+ */
+async function sniffDownload({ wcId, url, mime, pageUrl }) {
+  const kind = sniff.kindOf(url || '', mime || '');
+  if (!kind) return { ok: false, reason: '这条不是媒体资源' };
+  if (kind === 'dash') return { ok: false, reason: 'DASH（.mpd）通常与 DRM 绑定，不提供下载' };
+  const wc = webContents.fromId(wcId);
+  if (!wc) return { ok: false, reason: '标签已关闭' };
+
+  if (kind === 'hls') {
+    const dest = uniquePath(dlDir(), 'stream-' + stamp() + '.ts');
+    const key = wcId + ':' + url;
+    const send = (patch) => {
+      if (win && !win.isDestroyed()) win.webContents.send('shell:sniffProgress', { key, url, ...patch });
+    };
+    send({ state: 'start', name: path.basename(dest) });
+    sniff
+      .downloadHls(url, pageUrl, dest, (p) => send({ state: 'progress', ...p }))
+      .then((r) => {
+        send({ state: 'done', bytes: r.bytes, segments: r.segments, file: dest });
+        sniff.setNote(wcId, url, '已存 ' + path.basename(dest));
+        pushSniff(wcId);
+      })
+      .catch((err) => {
+        const msg = String((err && err.message) || err);
+        send({ state: 'error', message: msg });
+        sniff.setNote(wcId, url, err && err.code === 'DRM' ? '加密流 · 不提供下载' : msg.slice(0, 40));
+        pushSniff(wcId);
+      });
+    return { ok: true, async: true, file: dest };
+  }
+
+  // mp4 / webm / mp3 / m4a：直接交给下载接管，进度进下载条
+  let name = '';
+  try {
+    name = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+  } catch {
+    name = '';
+  }
+  wc.downloadURL(url);
+  return { ok: true, direct: true, name };
+}
+
+
+/** 有变化就推给界面，但 400ms 内只推一次：分片会密集到达，逐条推会把壳拖死 */
+function pushSniff(wcId) {
+  if (!win || win.isDestroyed()) return;
+  const now = Date.now();
+  if (now - (sniffPushAt.get(wcId) || 0) < 400) {
+    if (sniffPushAt.get(wcId + ':p')) return;
+    sniffPushAt.set(wcId + ':p', 1);
+    setTimeout(() => {
+      sniffPushAt.delete(wcId + ':p');
+      pushSniff(wcId);
+    }, 400);
+    return;
+  }
+  sniffPushAt.set(wcId, now);
+  try {
+    win.webContents.send('shell:sniff', { wcId, ...sniff.list(wcId) });
+  } catch {
+    /* 窗口在关 */
+  }
+}
+
+/**
+ * 网络侧：走同一条调试通道开 Network 域。
+ * 为什么不用 session.webRequest：那玩意儿是「按会话」广播的，拿不到 tab 身份，
+ * 多标签同时播就分不清哪个流属于哪一页；CDP 是每 guest 一条连接，天然带归属。
+ */
+async function installSniff(wcId) {
+  if (sniffed.has(wcId)) return { ok: true, cached: true };
+  const dbg = dbgFor(wcId);
+  if (!dbg) return { ok: false, reason: 'no-debugger' };
+
+  // 监听必须先挂上、再发 enable：本机百毫秒内首屏就加载完了，
+  // 命令队列走完一轮再去注册，第一波响应就全漏了。这里只挂一次。
+  if (!sniffWired.has(wcId)) {
+    sniffWired.add(wcId);
+    // DRM 信号：页面里的探针只能告诉我们「这是加密页」，不告诉我们加了什么密
+    dbg.on('message', (_e, method, params) => {
+      if (method !== 'Runtime.bindingCalled' || !params || params.name !== '__shuDrm') return;
+      if (process.env.SHU_DEBUG) console.error('[drm-binding]', wcId, params.payload);
+      let why = '';
+      try {
+        why = JSON.parse(params.payload || '""');
+      } catch {
+        why = String(params.payload || '');
+      }
+      sniff.markDrm(wcId, why || 'EME');
+      pushSniff(wcId);
+    });
+    dbg.on('message', (_e, method, params) => {
+      if (method !== 'Network.responseReceived' || !params || !params.response) return;
+      if (!settings.load().sniff) return;
+      const res = params.response;
+      const item = sniff.add(wcId, { url: res.url, mime: res.mimeType, size: res.encodedDataLength || 0 });
+      if (item) pushSniff(wcId);
+    });
+  }
+
+  // 先塞「页面首个脚本之前」的那段探针：这条命令排在队列最前面，
+  // 才可能赶在页面脚本之前落地；Network.enable 反而可以稍后一点。
+  const boot = (async () => {
+    try {
+      await dbg.sendCommand('Page.enable', {});
+      await dbg.sendCommand('Runtime.enable', {});
+      await dbg.sendCommand('Runtime.addBinding', { name: '__shuDrm' });
+      await dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: DRM_SRC });
+    } catch (err) {
+      /* 老内核不支持就退回 dom-ready 那次注入 */
+      if (process.env.SHU_DEBUG) console.error('[sniff-boot]', String((err && err.message) || err));
+    }
+  })();
+  try {
+    await dbg.sendCommand('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
+  } catch (err) {
+    await boot.catch(() => {});
+    return { ok: false, reason: String((err && err.message) || err) };
+  }
+  await boot.catch(() => {});
+  sniffed.add(wcId);
+  const wc0 = webContents.fromId(wcId);
+  if (wc0) {
+    wc0.once('destroyed', () => {
+      sniffed.delete(wcId);
+      sniffWired.delete(wcId);
+      sniff.dropTab(wcId);
+    });
+  }
+  return { ok: true };
+}
+
+/** DRM 探针：EME 事件 / requestMediaKeySystemAccess 调用 → 这个标签就是加密页 */
+const DRM_SRC = `(() => {
+  if (window.__shuDrmOn) return 1;
+  window.__shuDrmOn = true;
+  const say = (why) => {
+    // 双保险：页面里留个记号（主进程读得到），再往主进程推一次（推不到也不影响判定）
+    try { window.__shuDrmFlag = String(why || 'EME'); } catch (e) {}
+    try { window.__shuDrm(String(why || 'EME')); } catch (e) {}
+  };
+  try {
+    document.addEventListener('encrypted', (e) => {
+      const t = e && e.target;
+      say('encrypted:' + ((t && (t.currentSrc || t.src)) || 'media'));
+    }, true);
+  } catch (e) {}
+  try {
+    const orig = navigator.requestMediaKeySystemAccess;
+    if (orig) {
+      navigator.requestMediaKeySystemAccess = function (ks, cfgs) {
+        say('key-system:' + String(ks || ''));
+        return orig.apply(this, arguments);
+      };
+    }
+  } catch (e) {}
+  return 1;
+})()`;
+
+/** 读页面里的加密记号：绑定事件在部分内核对 guest 不回声，读变量最稳 */
+async function readDrmFlag(wcId) {
+  const dbg = guestDbg.get(wcId) || dbgFor(wcId);
+  if (!dbg) return '';
+  try {
+    const r = await dbg.sendCommand('Runtime.evaluate', {
+      expression: 'window.__shuDrmFlag||""',
+      returnByValue: true,
+    });
+    return String((r && r.result && r.result.value) || '');
+  } catch {
+    return '';
+  }
+}
+
+async function installDrmProbe(wcId) {
+  const dbg = dbgFor(wcId);
+  if (!dbg) return { ok: false };
+  try {
+    await dbg.sendCommand('Runtime.enable', {});
+  } catch {
+    /* ignore */
+  }
+  try {
+    await dbg.sendCommand('Runtime.addBinding', { name: '__shuDrm' });
+  } catch {
+    /* 已绑过 */
+  }
+  try {
+    await dbg.sendCommand('Runtime.evaluate', { expression: DRM_SRC, returnByValue: true });
+  } catch {
+    /* 页面 CSP 挡住也认，Network 侧仍能嗅到明文流 */
+  }
+  return { ok: true };
+}
+
+
 /* ---------------- 代理 · 老板键 · 截图 · 书签 ---------------- */
 
 /** 代理：三个分区 + 默认会话一起改，只在下一次导航生效（不会打断正在加载的页面） */
@@ -869,6 +1074,20 @@ function wireDesktopIpc() {
   ipcMain.handle('proxy:apply', () => applyProxy());
   ipcMain.handle('boss:apply', () => applyBossKey());
   ipcMain.handle('privacy:clear', () => clearTraces());
+
+  /* ---- 1.10.0 资源嗅探 ---- */
+  ipcMain.handle('sniff:list', async (_e, wcId) => {
+    // 刚打开开关的标签还没挂上 Network 域，这里补一次（幂等）
+    if (settings.load().sniff) await installSniff(wcId).catch(() => {});
+    const why = await readDrmFlag(wcId);
+    if (why) sniff.markDrm(wcId, why);
+    return sniff.list(wcId);
+  });
+  ipcMain.handle('sniff:clear', (_e, wcId) => {
+    sniff.clear(wcId);
+    return sniff.list(wcId);
+  });
+  ipcMain.handle('sniff:download', (_e, payload) => sniffDownload(payload || {}));
   // 关窗口前最后两秒里跳过的页面，靠这条同步落盘：invoke 还没回来进程就退了
   ipcMain.on('session:flush', (_e, list) => {
     try {
@@ -951,7 +1170,9 @@ function createWindow() {
   win.webContents.on('did-attach-webview', (_e, guest) => {
     if (process.env.SHU_DEBUG) console.log('[attach-webview]', guest.getType(), guest.id);
     installOpen(guest.id);
-    // 页面里的按键也要过一遍同一张表：网页自己吃掉 Ctrl+T 是常事，浏览器不能失守
+    // 嗅探要赶在第一次导航前开 Network 域，否则首屏的流就漏了；关着就不挂，零开销
+    if (settings.load().sniff) installSniff(guest.id).catch(() => {});
+    if (process.env.SHU_DEBUG) console.log('[sniff-gate]', guest.id, settings.load().sniff);    // 页面里的按键也要过一遍同一张表：网页自己吃掉 Ctrl+T 是常事，浏览器不能失守
     guest.on('before-input-event', (event, input) => {
       const cmd = shortcutOf(input);
       if (!cmd) return;
@@ -964,6 +1185,14 @@ function createWindow() {
       applyCosmetic(guest);
       if (settings.load().hoverPreload) installHover(guest.id);
       installGesture(guest.id);
+      installDrmProbe(guest.id).catch(() => {});
+    });
+    // 换页在导航「开始」时就清账：DRM 探针在解析阶段就会上报，
+    // 若等到 dom-ready 再清，会把刚记下的加密标记一起清掉。
+    guest.on('did-start-navigation', (ev, url, isInPlace, isMainFrame) => {
+      if (isMainFrame === false) return;
+      sniff.setPage(guest.id, url, true);
+      if (settings.load().sniff) pushSniff(guest.id);
     });
     // 页内查找的计数从 guest 转回界面：
     // <webview> 自身的 found-in-page 在实测里不触发（findInPage 返回了 requestId，事件却不来），
