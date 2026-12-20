@@ -98,6 +98,21 @@
           <div class="statline"><span id="toolStat">缩放 100%</span></div>
         </section>
         <section>
+          <h3>扩展 <em>Chrome / Edge / Firefox</em></h3>
+          <div class="toolgrid extgrid">
+            <button class="ghost" id="extInstall">装扩展包</button>
+            <button class="ghost" id="extInstallDir">装解压目录</button>
+            <button class="ghost" id="extStoreChrome">Chrome 商店</button>
+            <button class="ghost" id="extStoreEdge">Edge 商店</button>
+            <button class="ghost" id="extStoreFirefox">Firefox 商店</button>
+          </div>
+          <div class="extlist" id="extList"></div>
+          <p class="tip">
+            .crx 是 Chrome 与 Edge 的同一格式，装进来直接跑；.xpi 是 Firefox 的包，装的时候会自动剥掉
+            Gecko 字段并注入 browser.* 的 Promise 垫片。纯 Firefox 专有能力（主题、侧边栏）不适用。
+          </p>
+        </section>
+        <section>
           <h3>数据</h3>
           <div class="toolgrid">
             <button class="ghost" id="tlClearDoc">清空网页缓存</button>
@@ -291,6 +306,10 @@
           <label class="row check">
             <input type="checkbox" id="setHover" />
             <span>悬停链接预载（鼠标停上就先下）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setGestures" />
+            <span>鼠标手势（按住右键画：←后退 →前进 ←→恢复 ↓→关标签）</span>
           </label>
           <label class="row check">
             <input type="checkbox" id="setFreeze" />

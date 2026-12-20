@@ -60,12 +60,50 @@
       a span { display: block; font: 11px var(--mono); color: var(--muted); margin-top: 2px; }
       .foot { margin-top: 30px; font: 11px/1.8 var(--mono); color: var(--muted); }
       #freq a b { font-weight: 600; }
+      /* 四核说明 */
+      .cores { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .core {
+        border: 1px solid var(--line);
+        background: var(--card);
+        padding: 14px 14px 12px;
+      }
+      .core h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      .core h3 i {
+        font: 10px var(--mono);
+        font-style: normal;
+        color: var(--brass);
+        letter-spacing: 0.08em;
+      }
+      .core p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.65; }
+      .core .sites { margin: 8px 0 0; font-size: 12px; color: var(--ink); }
+      .core .sites span { color: var(--muted); }
+      .core .when { margin-top: 6px; font-size: 12px; color: var(--brass); }
+      /* 手势与快捷键 */
+      .keys { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 18px; }
+      .keys div { font-size: 12.5px; color: var(--muted); }
+      .keys b {
+        display: inline-block;
+        min-width: 88px;
+        margin-right: 8px;
+        color: var(--ink);
+        font: 11.5px var(--mono);
+      }
+      @media (max-width: 620px) {
+        .cores, .keys { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
     <div class="wrap">
       <h1 id="logo">枢</h1>
-      <div class="sub">多剖面浏览器壳 · 1.6.1 · Electron</div>
+      <div class="sub">多剖面浏览器壳 · 1.7.0 · Electron</div>
       <div class="rule"></div>
 
       <div id="freqbox" hidden>
@@ -73,12 +111,72 @@
         <div class="links" id="freq"></div>
       </div>
 
+      <h2>四个核分别管什么</h2>
+      <div class="cores">
+        <div class="core">
+          <h3>极速核 <i>SPEED · BLINK</i></h3>
+          <p>正常浏览器，现代标准全开，脚本全量执行。99% 的站都在这儿，别乱切。</p>
+          <p class="sites"><span>典型站点：</span>搜索、视频、社交、网盘、电商、在线文档</p>
+          <p class="when">什么时候来这：默认就是它，除非页面明确闹脾气。</p>
+        </div>
+        <div class="core">
+          <h3>兼容核 <i>COMPAT · IE11</i></h3>
+          <p>把自己说成 IE11，并且单独用一套 Cookie。专治「请用 IE 打开」的老站。</p>
+          <p class="sites"><span>典型站点：</span>银行网银、电子税务局、社保公积金、老政务系统、企业 OA</p>
+          <p class="when">什么时候来这：提示浏览器版本过低，或者一直白屏不出正文。注意 Cookie 是分开的，得重新登录。</p>
+        </div>
+        <div class="core">
+          <h3>老标准核 <i>LEGACY · IE8</i></h3>
+          <p>再往下让一步，说成 IE8，进到网站给老浏览器留的那条代码分支。</p>
+          <p class="sites"><span>典型站点：</span>十年以上的老站、学校与县乡单位的老查询页、只做过 IE6/8 适配的系统</p>
+          <p class="when">什么时候来这：切到兼容核还是空白或排版全塌，说明它只认更老的。</p>
+        </div>
+        <div class="core">
+          <h3>阅读核 <i>READ · 正文提取</i></h3>
+          <p>把正文抽出来，脚本、广告、浮层、弹窗全部剥离，只留字和图。</p>
+          <p class="sites"><span>典型站点：</span>新闻长文、公众号文章、论坛帖子、小说站、文献页</p>
+          <p class="when">什么时候来这：页面能开但乱七八糟、滚动卡、只想安静读完。</p>
+        </div>
+      </div>
+
+      <h2>鼠标手势 <span style="text-transform:none;letter-spacing:0">（按住右键画，松手执行）</span></h2>
+      <div class="keys">
+        <div><b>←</b>后退</div>
+        <div><b>→</b>前进</div>
+        <div><b>↑</b>回到顶部</div>
+        <div><b>↓</b>到页面底部</div>
+        <div><b>↓→</b>关闭当前标签</div>
+        <div><b>↑→</b>新建标签页</div>
+        <div><b>↑↓</b>刷新</div>
+        <div><b>←→</b>恢复刚关掉的标签</div>
+      </div>
+
+      <h2>快捷键</h2>
+      <div class="keys">
+        <div><b>Ctrl T</b>新标签</div>
+        <div><b>Ctrl W</b>关标签</div>
+        <div><b>Ctrl Shift T</b>恢复关闭的标签</div>
+        <div><b>Ctrl Tab</b>下一个标签</div>
+        <div><b>Ctrl 1…9</b>跳到第几个标签</div>
+        <div><b>Ctrl L / F6</b>选中地址栏</div>
+        <div><b>Alt ← →</b>后退 / 前进</div>
+        <div><b>F5 / Ctrl R</b>刷新</div>
+        <div><b>Ctrl Shift R</b>强制刷新（不走缓存）</div>
+        <div><b>Ctrl D</b>收藏当前页</div>
+        <div><b>Ctrl B</b>显示/隐藏收藏栏</div>
+        <div><b>Ctrl J</b>下载条</div>
+        <div><b>Ctrl + - 0</b>放大 / 缩小 / 还原</div>
+        <div><b>F11</b>全屏</div>
+        <div><b>F12</b>开发者工具</div>
+        <div><b>Alt Home</b>回起始页</div>
+      </div>
+
       <h2>怎么用</h2>
       <ul>
-        <li>地址栏输入网址回车。<b>自动判定</b>会先查规则库，未命中就在隐藏窗口里实测各剖面，选得分最高的那个。</li>
-        <li>上方的分段按钮可直接手动切核。切换会重建页面，<b>各剖面的 Cookie 是分开的</b>，需要重新登录。</li>
-        <li>右上<b>规则库</b>可以固定域名到指定内核，规则优先于自动判定。</li>
-        <li>在 Windows 上，兼容核/老标准核可以另开真正的 IE 窗口——那两个剖面目前只是 UA 与会话隔离，不是第二个渲染引擎。</li>
+        <li>地址栏输入网址回车。<b>自动判定</b>先查规则库，未命中就在隐藏窗口里实测各剖面，选得分最高的那个。</li>
+        <li>上方的分段按钮可直接手动切核，你的选择会记住。切换会重建页面，<b>各剖面的 Cookie 是分开的</b>。</li>
+        <li>右上<b>规则库</b>可以把域名永久钉在某个核上，规则优先于自动判定。</li>
+        <li>工具箱里能装 <b>Chrome / Edge / Firefox 扩展</b>（.crx / .xpi / .zip 都吃）。</li>
       </ul>
 
       <h2>拿来试的站点</h2>

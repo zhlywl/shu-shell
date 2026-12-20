@@ -33,6 +33,8 @@ const state = {
   snapEl: null,
   snapOwner: null,
   suggestion: null,
+  /** 关掉的标签按顺序记着，Ctrl+Shift+T 与「←→」手势从这里取 */
+  closed: [],
   preStat: { calls: 0, lastMs: 0, lastHost: '' },
   cfg: {
     docstore: true,
@@ -51,6 +53,7 @@ const state = {
     tabFreeze: true,
     freezeAfterSec: 20,
     hoverPreload: true,
+    gestures: true,
     discard: true,
     maxLiveTabs: 10,
     migrateStorage: true,
@@ -180,6 +183,11 @@ function closeTab(id) {
   const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx < 0) return;
   const doomed = state.tabs[idx];
+  // 关掉的标签留个记号：Ctrl+Shift+T 和「←→」手势要能找回来
+  if (!isStart(doomed.url)) {
+    state.closed.push({ url: doomed.url, mode: doomed.mode });
+    if (state.closed.length > 20) state.closed.shift();
+  }
   if (doomed.view) {
     try {
       doomed.view.remove();
@@ -416,6 +424,8 @@ function bindView(tab, wv) {
     if (isActive()) $('statusLoad').textContent = '加载失败 ' + e.errorCode;
     dropSnapshot(tab);
   });
+  // 页面内手势脚本只把动作名抛过来，这边只做「动作」，不碰网络
+  // （页面里的绑定在 main.js 的 installGesture，经 shell:gesture 转发）
 }
 
 /** 只画骨架、不建视图：新标签切过来时先有东西看 */
@@ -872,6 +882,82 @@ function renderDownloads() {
 function openTools() {
   $('tools').hidden = false;
   updateToolStat();
+  renderExt();
+}
+
+/** 扩展列表：装了什么、跑在哪个分区、是哪个生态的包 */
+async function renderExt() {
+  const box = $('extList');
+  if (!box) return;
+  let r = null;
+  try {
+    r = await window.shu.extList();
+  } catch {
+    return;
+  }
+  if (!r || !r.items) return;
+  if (!r.items.length) {
+    box.innerHTML = '<div class="extempty">还没装扩展。点「装扩展包」选 .crx / .xpi / .zip。</div>';
+    return;
+  }
+  box.innerHTML = r.items
+    .map((it) => {
+      const kind = it.kind === 'firefox' ? 'Firefox 包（已转换）' : 'Chromium 包';
+      const state = it.enabled ? '已启用' : '已停用';
+      const err = it.lastError
+        ? '<div class="exterr">装载失败：' + escapeHtml(it.lastError).slice(0, 160) + '</div>'
+        : '';
+      const notes = (it.notes || []).length
+        ? '<div class="extnote">' + escapeHtml(it.notes.join('；')).slice(0, 200) + '</div>'
+        : '';
+      return (
+        '<div class="extrow" data-id="' + escapeHtml(it.id) + '" data-on="' + (it.enabled ? '1' : '0') + '">' +
+        '<div class="extmeta">' +
+        '<div class="extname">' + escapeHtml(it.name) + '<span class="extver">' + escapeHtml(it.version) + '</span></div>' +
+        '<div class="extsub">MV' + it.mv + ' · ' + kind + ' · ' + state + '</div>' +
+        notes +
+        err +
+        '</div>' +
+        '<div class="extacts">' +
+        '<button class="ghost" data-act="toggle">' + (it.enabled ? '停用' : '启用') + '</button>' +
+        '<button class="ghost" data-act="reveal">目录</button>' +
+        '<button class="ghost" data-act="remove">卸载</button>' +
+        '</div></div>'
+      );
+    })
+    .join('');
+
+  box.querySelectorAll('.extrow').forEach((row) => {
+    const id = row.dataset.id;
+    row.querySelectorAll('button[data-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const act = btn.dataset.act;
+        btn.disabled = true;
+        try {
+          if (act === 'toggle') {
+            await window.shu.extToggle(id, row.dataset.on !== '1');
+          } else if (act === 'remove') {
+            if (!confirm('卸载这个扩展？')) return;
+            await window.shu.extRemove(id);
+          } else if (act === 'reveal') {
+            await window.shu.extReveal(id);
+            return;
+          }
+        } finally {
+          btn.disabled = false;
+        }
+        renderExt();
+      });
+    });
+  });
+
+  const parts = (r.partitions || []).filter((p) => p.live > 0);
+  if (parts.length) {
+    box.insertAdjacentHTML(
+      'beforeend',
+      '<div class="extfoot">已在 ' + parts.length + ' 个分区生效（' + escapeHtml(parts.map((p) => p.partition.replace('persist:', '')).join(' / ')) + '）</div>',
+    );
+  }
 }
 
 function updateToolStat() {
@@ -916,6 +1002,30 @@ async function toggleCss(tab, which, css) {
 }
 
 function bindTools() {
+  const extInstall = $('extInstall');
+  if (extInstall) {
+    const after = async (r) => {
+      if (!r || !r.ok) {
+        if (r && r.reason && r.reason !== 'cancel') alert('装不上：' + (r.error || r.reason));
+        return;
+      }
+      const bad = (r.report || []).length;
+      if (bad) alert('扩展已装好，但有 ' + bad + ' 个分区挂载失败，换个页面再看一次。');
+      renderExt();
+    };
+    extInstall.addEventListener('click', async () => {
+      extInstall.disabled = true;
+      try {
+        after(await window.shu.extInstall());
+      } finally {
+        extInstall.disabled = false;
+      }
+    });
+    $('extInstallDir').addEventListener('click', async () => after(await window.shu.extInstallDir()));
+    $('extStoreChrome').addEventListener('click', () => window.shu.extStore('chrome'));
+    $('extStoreEdge').addEventListener('click', () => window.shu.extStore('edge'));
+    $('extStoreFirefox').addEventListener('click', () => window.shu.extStore('firefox'));
+  }
   $('tlZoomIn').addEventListener('click', () => {
     const tab = activeTab();
     setZoom((tab && tab._zoom ? tab._zoom : 1) + 0.1);
@@ -1432,6 +1542,99 @@ function goForward() {
   loadTab(tab, tab.url);
 }
 
+/* ---------------- 手势与快捷键 ---------------- */
+
+/** 页面里认出手势后抛过来的动作名，这里只做动作 */
+function runGesture(act) {
+  const tab = activeTab();
+  if (!tab) return;
+  if (act === 'back') goBack();
+  else if (act === 'forward') goForward();
+  else if (act === 'closeTab') closeTab(tab.id);
+  else if (act === 'newTab') addTab(startUrl(), 'speed');
+  else if (act === 'reload') reloadActive();
+  else if (act === 'reopen') reopenClosed();
+}
+
+function reopenClosed() {
+  const last = state.closed.pop();
+  if (!last) return;
+  addTab(last.url || startUrl(), last.mode || 'speed');
+}
+
+function cycleTab(step) {
+  const list = state.tabs;
+  if (list.length < 2) return;
+  const i = list.findIndex((t) => t.id === state.activeId);
+  const next = list[(i + step + list.length) % list.length];
+  if (next) activate(next.id);
+}
+
+function nthTab(n) {
+  const list = state.tabs;
+  if (!list.length) return;
+  const t = n >= 9 ? list[list.length - 1] : list[n - 1];
+  if (t) activate(t.id);
+}
+
+/** 主进程翻译好的动作名（壳与网页共用同一张表） */
+function runShortcut(cmd) {
+  const tab = activeTab();
+  if (!cmd) return;
+  if (cmd === 'newTab') addTab(startUrl(), 'speed');
+  else if (cmd === 'closeTab') tab && closeTab(tab.id);
+  else if (cmd === 'reopen') reopenClosed();
+  else if (cmd === 'nextTab') cycleTab(1);
+  else if (cmd === 'prevTab') cycleTab(-1);
+  else if (cmd.startsWith('tabN:')) nthTab(Number(cmd.slice(5)) || 1);
+  else if (cmd === 'focusAddr') {
+    $('addr').focus();
+    $('addr').select();
+  } else if (cmd === 'bookmark') addBookmark();
+  else if (cmd === 'toggleBar') {
+    const bar = $('bmbar');
+    bar.hidden = !bar.hidden;
+  } else if (cmd === 'downloads') {
+    const bar = $('dlbar');
+    if (bar.hidden) renderDownloads();
+    bar.hidden = false;
+  } else if (cmd === 'reloadActive') reloadActive();
+  else if (cmd === 'hardReload') hardReloadActive();
+  else if (cmd === 'back') goBack();
+  else if (cmd === 'forward') goForward();
+  else if (cmd === 'home') {
+    if (tab) {
+      tab.back.push(tab.url);
+      tab.url = startUrl();
+      activate(tab.id);
+    }
+  } else if (cmd === 'fullscreen') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  } else if (cmd === 'devtools') {
+    if (tab && tab.view) tab.view.openDevTools();
+  } else if (cmd === 'zoomIn') setZoom((tab && tab._zoom ? tab._zoom : 1) + 0.1);
+  else if (cmd === 'zoomOut') setZoom((tab && tab._zoom ? tab._zoom : 1) - 0.1);
+  else if (cmd === 'zoomReset') setZoom(1);
+}
+
+/** 硬刷新：绕过文档缓存与 HTTP 缓存重来一遍 */
+function hardReloadActive() {
+  const tab = activeTab();
+  if (!tab || !tab.view) return;
+  tab._loadT0 = performance.now();
+  try {
+    if (window.shu.docBypass) window.shu.docBypass(tab.view.getWebContentsId());
+  } catch {
+    /* 无所谓 */
+  }
+  try {
+    tab.view.reloadIgnoringCache();
+  } catch {
+    reloadActive();
+  }
+}
+
 /* ---------------- 内核切换：分段控件 ---------------- */
 
 function renderRuler() {
@@ -1609,6 +1812,9 @@ function bind() {
   }
   if (window.shu.onHover) {
     window.shu.onHover((url) => maybeHoverPreload(url));
+  window.shu.onShortcut((cmd) => runShortcut(cmd));
+  window.shu.onGesture((act) => runGesture(act));
+  window.shu.onReloadActive(() => reloadActive());
   }
 
   $('addr').addEventListener('keydown', (e) => {
@@ -1814,6 +2020,15 @@ function bind() {
     refreshDlHint();
   });
   $('setHover').addEventListener('change', (e) => patchCfg({ hoverPreload: e.target.checked }));
+  $('setGestures').addEventListener('change', async (e) => {
+    await patchCfg({ gestures: e.target.checked });
+    // 现改现生效：主进程把页面里的开关翻过来，不用重载页面
+    try {
+      await window.shu.gestureSet(e.target.checked);
+    } catch {
+      /* 老页面可能还没注入，下一个 dom-ready 会带上新值 */
+    }
+  });
   $('setMigrate').addEventListener('change', (e) => patchCfg({ migrateStorage: e.target.checked }));
   $('setDiscard').addEventListener('change', (e) => patchCfg({ discard: e.target.checked }));
   $('setMaxLive').addEventListener('change', (e) => patchCfg({ maxLiveTabs: Number(e.target.value) }));
@@ -2006,6 +2221,7 @@ function fillSettingsForm() {
   $('setDlDir').value = c.downloadDir || '';
   refreshDlHint();
   $('setHover').checked = !!c.hoverPreload;
+  if ($('setGestures')) $('setGestures').checked = c.gestures !== false;
   $('setMigrate').checked = c.migrateStorage !== false;
   $('setDiscard').checked = !!c.discard;
   $('setMaxLive').value = String(c.maxLiveTabs);

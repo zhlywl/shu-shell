@@ -13,6 +13,47 @@ const adblock = require('./engine/adblock');
 const guard = require('./engine/guard');
 const adsubs = require('./engine/adbsub');
 const usage = require('./engine/usage');
+const extensions = require('./engine/extensions');
+
+/**
+ * 要挂扩展的分区。扩展是「每个 session 一份」的：
+ * 三个分区各挂一遍，否则会出现「极速核里插件生效、切到兼容核就没了」这种玄学。
+ */
+const PARTITIONS = ['persist:shu-core', 'persist:shu-compat', 'persist:shu-legacy'];
+
+async function attachExtensions() {
+  const report = [];
+  for (const part of PARTITIONS) {
+    try {
+      const r = await extensions.attachAll(session.fromPartition(part), part);
+      report.push(...r.map((x) => ({ ...x, partition: part })));
+    } catch (err) {
+      report.push({ partition: part, ok: false, error: String((err && err.message) || err) });
+    }
+  }
+  return report;
+}
+
+/** 把某个扩展从所有分区里摘掉（停用/卸载时用）。只能按路径找回内核生成的 id。 */
+function detachByPath(dir) {
+  let n = 0;
+  for (const part of PARTITIONS) {
+    try {
+      const sess = session.fromPartition(part);
+      for (const e of sess.getAllExtensions() || []) {
+        if (e.path && path.resolve(e.path) === path.resolve(dir)) {
+          sess.removeExtension(e.id);
+          n += 1;
+        }
+      }
+      extensions.forget(part);
+    } catch {
+      /* 单个分区失败不影响别的 */
+    }
+  }
+  return n;
+}
+
 
 const IE11_UA = 'Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko';
 const IE8_UA = 'Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0)';
@@ -505,8 +546,79 @@ async function installOpen(wcId) {
   return { ok: true };
 }
 
-async function installHover(wcId) {
-  const dbg = dbgFor(wcId);
+const GESTURE_FILE = path.join(__dirname, 'renderer', 'gesture-inpage.js');
+let GESTURE_SRC = '';
+
+/**
+ * 页面内鼠标手势。
+ *
+ * 注入点跟「接管 window.open」相同：dom-ready 时 Runtime.addBinding + evaluate。
+ * 不用 webview 的 preload 属性——实测那边根本没执行（页面里连标记都没落下）。
+ * 每次 dom-ready 都要重注入：换文档等于换渲染环境，上一份监听器已经没了。
+ */
+async function installGesture(wcId) {
+  let dbg = dbgFor(wcId);
+  if (!dbg) {
+    await new Promise((r) => setTimeout(r, 200));
+    dbg = dbgFor(wcId);
+  }
+  if (!dbg) return { ok: false, reason: 'no-debugger' };
+
+  const cfg = settings.load();
+  try {
+    await dbg.sendCommand('Runtime.enable', {});
+  } catch {
+    /* 已经开过 */
+  }
+  try {
+    await dbg.sendCommand('Runtime.addBinding', { name: '__shuGesture' });
+  } catch {
+    /* 绑过就算 */
+  }
+  if (!installGesture.wired) installGesture.wired = new Set();
+  if (!installGesture.wired.has(wcId)) {
+    installGesture.wired.add(wcId);
+    dbg.on('message', (_e, method, params) => {
+      if (method !== 'Runtime.bindingCalled' || !params || params.name !== '__shuGesture') return;
+      let act = '';
+      try {
+        const v = JSON.parse(params.payload || '""');
+        act = typeof v === 'string' ? v : String(v || '');
+      } catch {
+        act = String(params.payload || '');
+      }
+      if (!act) return;
+      if (!win || win.isDestroyed()) return;
+      win.webContents.send('shell:gesture', act);
+    });
+  }
+
+  if (!GESTURE_SRC) {
+    try {
+      GESTURE_SRC = fs.readFileSync(GESTURE_FILE, 'utf8');
+    } catch (err) {
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
+  }
+  try {
+    // 开关与颜色挂在 window 上：改设置时只要再 evaluate 这一句，不用重新注入整段脚本
+    await dbg.sendCommand('Runtime.evaluate', {
+      expression:
+        'window.__shuGestureOn=' +
+        (cfg.gestures !== false) +
+        ';window.__shuGestureColor=' +
+        JSON.stringify((cfg.branding && cfg.branding.accent) || '#9c6b2f') +
+        ';',
+      returnByValue: true,
+    });
+    await dbg.sendCommand('Runtime.evaluate', { expression: GESTURE_SRC, returnByValue: true });
+  } catch (err) {
+    if (process.env.SHU_DEBUG) console.log('[gesture] fail', String((err && err.message) || err));
+  }
+  return { ok: true };
+}
+
+async function installHover(wcId) {  const dbg = dbgFor(wcId);
   if (!dbg) return { ok: false, reason: 'no-debugger' };
   try {
     await dbg.sendCommand('Runtime.enable', {});
@@ -541,6 +653,42 @@ function dbgFor(wcId) {
   return wc.debugger;
 }
 
+/**
+ * 键盘：照 360 / 搜狗 的习惯做一张表，壳与网页两边共用。
+ * 返回动作名（渲染端执行），返回空串表示不拦、交给网页。
+ */
+function shortcutOf(input) {
+  if (!input || input.type !== 'keyDown') return '';
+  const k = String(input.key || '').toLowerCase();
+  const ctrl = !!input.control || !!input.meta;
+  const shift = !!input.shift;
+  const alt = !!input.alt;
+
+  if (ctrl && shift && k === 't') return 'reopen';
+  if (ctrl && !shift && k === 't') return 'newTab';
+  if (ctrl && !shift && k === 'w') return 'closeTab';
+  if (ctrl && k === 'tab') return shift ? 'prevTab' : 'nextTab';
+  if (ctrl && !alt && /^[1-9]$/.test(k)) return 'tabN:' + k;
+  if (ctrl && !shift && k === 'l') return 'focusAddr';
+  if (alt && k === 'd') return 'focusAddr';
+  if (!ctrl && !alt && k === 'f6') return 'focusAddr';
+  if (ctrl && !shift && k === 'd') return 'bookmark';
+  if (ctrl && !shift && k === 'b') return 'toggleBar';
+  if (ctrl && !shift && k === 'j') return 'downloads';
+  if (ctrl && !shift && k === 'r') return 'reloadActive';
+  if (ctrl && shift && k === 'r') return 'hardReload';
+  if (!ctrl && k === 'f5') return shift ? 'hardReload' : 'reloadActive';
+  if (alt && k === 'left') return 'back';
+  if (alt && k === 'right') return 'forward';
+  if (alt && k === 'home') return 'home';
+  if (!ctrl && !alt && k === 'f11') return 'fullscreen';
+  if (!ctrl && !alt && k === 'f12') return 'devtools';
+  if (ctrl && (k === '=' || k === '+')) return 'zoomIn';
+  if (ctrl && k === '-') return 'zoomOut';
+  if (ctrl && k === '0') return 'zoomReset';
+  return '';
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -557,12 +705,12 @@ function createWindow() {
     },
   });
   // 壳自身禁止 Reload：重载会把还活着的 webview 全部撕掉（Chromium guest view 会直接崩）
+  // 快捷键同时在这里翻译一遍：焦点在网页里时，渲染端 document 收不到按键。
   win.webContents.on('before-input-event', (event, input) => {
-    const k = (input.key || '').toLowerCase();
-    if (input.type === 'keyDown' && ((k === 'f5') || ((input.control || input.meta) && k === 'r'))) {
-      event.preventDefault();
-      win.webContents.send('shell:reload-active');
-    }
+    const cmd = shortcutOf(input);
+    if (!cmd) return;
+    event.preventDefault();
+    win.webContents.send('shell:shortcut', cmd);
   });
 
   /**
@@ -573,11 +721,19 @@ function createWindow() {
   win.webContents.on('did-attach-webview', (_e, guest) => {
     if (process.env.SHU_DEBUG) console.log('[attach-webview]', guest.getType(), guest.id);
     installOpen(guest.id);
+    // 页面里的按键也要过一遍同一张表：网页自己吃掉 Ctrl+T 是常事，浏览器不能失守
+    guest.on('before-input-event', (event, input) => {
+      const cmd = shortcutOf(input);
+      if (!cmd) return;
+      event.preventDefault();
+      win.webContents.send('shell:shortcut', cmd);
+    });
     // 每次导航都要重注入：页面一换文档，上一份 window.open 的补丁就没了
     guest.on('dom-ready', () => {
       installOpen(guest.id);
       applyCosmetic(guest);
       if (settings.load().hoverPreload) installHover(guest.id);
+      installGesture(guest.id);
     });
     guest.setWindowOpenHandler(({ url }) => {
       if (process.env.SHU_DEBUG) console.log('[newtab]', url);
@@ -768,6 +924,12 @@ app.whenReady().then(() => {
     }
   }
 
+  // 扩展：先读目录，再逐分区挂。坏扩展只记错，不阻断启动。
+  extensions.init(app.getPath('userData'));
+  attachExtensions().then((r) => {
+    if (process.env.SHU_DEBUG) console.log('[ext]', JSON.stringify(r));
+  });
+
 
   /**
    * 预连接：地址栏刚敲出域名就先做 DNS + TCP + TLS，
@@ -945,6 +1107,102 @@ app.whenReady().then(() => {
     adsubs.get().reload();
     return { ok: true, items };
   });
+  /** 手势开关现改现生效：只改页面里的一个布尔值，不重注入、不重载页面 */
+  ipcMain.handle('gesture:set', async (_e, on) => {
+    const ids = Array.from((installGesture.wired || new Set()));
+    const cfg = settings.load();
+    const accent = (cfg.branding && cfg.branding.accent) || '#9c6b2f';
+    let n = 0;
+    for (const id of ids) {
+      const wc = webContents.fromId(id);
+      if (!wc || wc.isDestroyed()) continue;
+      try {
+        await wc.debugger.sendCommand('Runtime.evaluate', {
+          expression: 'window.__shuGestureOn=' + (!!on) + ';window.__shuGestureColor=' + JSON.stringify(accent) + ';',
+          returnByValue: true,
+        });
+        n += 1;
+      } catch {
+        /* 单个页面挂了不影响别的 */
+      }
+    }
+    return { ok: true, touched: n };
+  });
+
+  /* ---------------- 扩展 ---------------- */
+  ipcMain.handle('ext:list', () => {
+    const parts = PARTITIONS.map((p) => {
+      let live = 0;
+      try {
+        live = extensions.live(session.fromPartition(p)).length;
+      } catch {
+        live = 0;
+      }
+      return { partition: p, live };
+    });
+    return { items: extensions.list(), partitions: parts, stores: extensions.STORES };
+  });
+
+  /** 选文件装：crx（Chrome/Edge 商店原包）、xpi（Firefox）、zip（已解压目录打的包） */
+  ipcMain.handle('ext:install', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择扩展包',
+      properties: ['openFile'],
+      filters: [
+        { name: '扩展包', extensions: ['crx', 'xpi', 'zip'] },
+        { name: '全部文件', extensions: ['*'] },
+      ],
+    });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancel' };
+    const res = extensions.installFromFile(r.filePaths[0]);
+    if (!res.ok) return res;
+    const report = await attachExtensions();
+    return { ok: true, item: res.item, notes: res.notes, report: report.filter((x) => !x.ok) };
+  });
+
+  ipcMain.handle('ext:installDir', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择已解压的扩展目录',
+      properties: ['openDirectory'],
+    });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancel' };
+    const res = extensions.installFromDir(r.filePaths[0]);
+    if (!res.ok) return res;
+    const report = await attachExtensions();
+    return { ok: true, item: res.item, notes: res.notes, report: report.filter((x) => !x.ok) };
+  });
+
+  ipcMain.handle('ext:toggle', async (_e, payload) => {
+    const { id, enabled } = payload || {};
+    const before = extensions.list().find((x) => x.id === id);
+    const res = extensions.setEnabled(id, enabled);
+    if (res.ok && before) {
+      if (enabled) await attachExtensions();
+      else detachByPath(before.dir);
+    }
+    return res;
+  });
+
+  ipcMain.handle('ext:remove', async (_e, id) => {
+    const before = extensions.list().find((x) => x.id === id);
+    if (before) detachByPath(before.dir);
+    return extensions.remove(String(id));
+  });
+
+  ipcMain.handle('ext:store', (_e, which) => extensions.openStore(which));
+
+  /** 打开扩展自己的目录（装完想看看、或手动改点东西时用） */
+  ipcMain.handle('ext:reveal', (_e, id) => {
+    const it = extensions.list().find((x) => x.id === id);
+    if (!it) return { ok: false };
+    try {
+      shell.showItemInFolder(it.dir);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('ad:reset', () => {
     adblock.reset();
     return true;
