@@ -15,8 +15,7 @@ jobs:
           unzip -q -o src.zip -d src
           ls src | head
       - name: sync
-        run: |
-          rsync -a --delete src/ ./ --exclude .git --exclude .github
+        run: cp -a src/. ./
       - name: commit
         run: |
           git config user.name shu-bot
