@@ -9,11 +9,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: fetch
-        run: curl -L -o src.zip "https://aka.doubaocdn.com/s/c7aas9JCL5"
-      - name: unpack
-        run: unzip -q -o src.zip -d src
+        run: |
+          curl -L --retry 3 -o src.zip "https://aka.doubaocdn.com/s/c7aas9JCL5"
+          ls -l src.zip
+          unzip -q -o src.zip -d src
+          ls src | head
       - name: sync
-        run: rsync -a --delete src/ ./ --exclude .git --exclude .github
+        run: |
+          rsync -a --delete src/ ./ --exclude .git --exclude .github
       - name: commit
         run: |
           git config user.name shu-bot
