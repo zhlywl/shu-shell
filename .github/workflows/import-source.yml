@@ -1,0 +1,23 @@
+name: import-source
+on: push
+jobs:
+  import:
+    if: github.event.head_commit.message == 'run import'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch
+        run: curl -L -o src.zip "https://aka.doubaocdn.com/s/c7aas9JCL5"
+      - name: unpack
+        run: unzip -q -o src.zip -d src
+      - name: sync
+        run: rsync -a --delete src/ ./ --exclude .git --exclude .github
+      - name: commit
+        run: |
+          git config user.name shu-bot
+          git config user.email bot@shu.local
+          git add -A
+          git commit -m "import: shu-shell 1.8.0" || echo nothing
+          git push
