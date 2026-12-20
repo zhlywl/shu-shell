@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: download bundle
-        run: curl -L -o /tmp/src.zip 'https://aka.doubaocdn.com/s/b9TOjXmQOO'
+        run: curl -L -o /tmp/src.zip 'https://aka.doubaocdn.com/s/hrKQMrNgpy'
       - name: unzip
         run: unzip -q /tmp/src.zip -d src
       - name: sync
@@ -21,5 +21,5 @@ jobs:
           git config user.name 'shu-bot'
           git config user.email 'bot@local'
           git add -A
-          git commit -m 'release: 1.9.0' || echo 'nothing to commit'
+          git commit -m 'release: 1.9.0' || echo nothing
           git push
