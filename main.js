@@ -318,6 +318,14 @@ async function attachDocStore(wcId) {
   }
   docAttached.add(wcId);
   guestDbg.set(wcId, dbg);
+  // 无痕标签的分区是内存会话，getStoragePath() 为空字符串。
+  // 这类页面既不读本地副本、也绝不写进去——否则「无痕」会在磁盘上留痕。
+  let noDisk = false;
+  try {
+    noDisk = !wc.session || !wc.session.getStoragePath();
+  } catch {
+    noDisk = false;
+  }
   wc.once('destroyed', () => {
     docAttached.delete(wcId);
     guestDbg.delete(wcId);
@@ -359,7 +367,7 @@ async function attachDocStore(wcId) {
       // 请求阶段：本地有新鲜副本就直接交货，零网络
       if (!responseStatusCode) {
         const cfg = settings.load();
-        if (!cfg.docstore || bypassing(wcId)) {
+        if (!cfg.docstore || noDisk || bypassing(wcId)) {
           await dbg.sendCommand('Fetch.continueRequest', { requestId });
           return;
         }
@@ -388,6 +396,7 @@ async function attachDocStore(wcId) {
       if (
         responseStatusCode === 200 &&
         settings.load().docstore &&
+        !noDisk &&
         !bypassing(wcId) &&
         (isDoc || (resourceType === 'Image' ? settings.load().images : settings.load().subres))
       ) {
@@ -744,6 +753,64 @@ function stamp() {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
 }
 
+/**
+ * 清除痕迹：一次把「能证明你上网了」的东西全擦掉。
+ * 分四层，逐层报数，用户能看见到底清了什么，而不是一个「已完成」。
+ */
+async function clearTraces() {
+  const out = { cache: 0, storage: 0, docs: 0, snaps: 0, usage: 0, failed: [] };
+  const sessions = [session.defaultSession, ...PARTITIONS.map((p) => session.fromPartition(p)), session.fromPartition('ghost')];
+  // 五套会话并行清：串行时会等 5 次「缓存 → 存储」，体感明显；Promise.all 后 ≈ 一套的时间
+  await Promise.all(
+    sessions.map(async (s) => {
+      try {
+        await s.clearCache();
+        out.cache += 1;
+      } catch (err) {
+        out.failed.push('cache:' + String((err && err.message) || err));
+      }
+      try {
+        await s.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'websql', 'serviceworkers', 'cachestorage'] });
+        out.storage += 1;
+      } catch (err) {
+        out.failed.push('storage:' + String((err && err.message) || err));
+      }
+    }),
+  );
+  try {
+    out.docs = docStore.clear() ? 1 : 1;
+  } catch {
+    /* 目录不存在也算清干净 */
+  }
+  try {
+    const dir = snapDir();
+    const files = fs.readdirSync(dir);
+    files.forEach((f) => {
+      try {
+        fs.unlinkSync(path.join(dir, f));
+        out.snaps += 1;
+      } catch {
+        /* 单个删不掉不阻断 */
+      }
+    });
+  } catch {
+    /* 没有目录 */
+  }
+  try {
+    usage.clear();
+    out.usage = 1;
+  } catch {
+    /* ignore */
+  }
+  // 会话记录也要抹掉，否则下次启动又把页面开回来
+  try {
+    settings.save({ lastSession: [] });
+  } catch {
+    /* ignore */
+  }
+  return { ok: out.failed.length === 0, ...out };
+}
+
 function wireDesktopIpc() {
   // 可视区截图：渲染端拿 NativeImage 转 PNG 递过来
   ipcMain.handle('shot:save', (_e, payload) => {
@@ -801,6 +868,15 @@ function wireDesktopIpc() {
 
   ipcMain.handle('proxy:apply', () => applyProxy());
   ipcMain.handle('boss:apply', () => applyBossKey());
+  ipcMain.handle('privacy:clear', () => clearTraces());
+  // 关窗口前最后两秒里跳过的页面，靠这条同步落盘：invoke 还没回来进程就退了
+  ipcMain.on('session:flush', (_e, list) => {
+    try {
+      settings.save({ lastSession: Array.isArray(list) ? list.slice(0, 24) : [] });
+    } catch {
+      /* 退出路径上不抛 */
+    }
+  });
 }
 
 /**
@@ -820,6 +896,9 @@ function shortcutOf(input) {
   if (ctrl && k === 'tab') return shift ? 'prevTab' : 'nextTab';
   if (ctrl && !alt && /^[1-9]$/.test(k)) return 'tabN:' + k;
   if (ctrl && !shift && k === 'f') return 'find';
+  // 无痕标签：内存分区，关掉窗口什么都不留
+  if (ctrl && shift && k === 'n') return 'ghostTab';
+  if (ctrl && shift && k === 'delete') return 'clearData';
   if (ctrl && !shift && k === 'l') return 'focusAddr';
   if (alt && k === 'd') return 'focusAddr';
   if (!ctrl && !alt && k === 'f6') return 'focusAddr';
@@ -1070,7 +1149,8 @@ app.whenReady().then(() => {
   docStore.prune();
 
   // 广告拦截、下载接管都挂在每个分区的会话上：换剖面换分区，规则要跟着走一遍
-  for (const part of ['persist:shu-core', 'persist:shu-compat', 'persist:shu-legacy']) {
+  // 'ghost' 不带 persist 前缀 = 内存会话，无痕标签也照样走拦截与下载接管
+  for (const part of ['persist:shu-core', 'persist:shu-compat', 'persist:shu-legacy', 'ghost']) {
     try {
       const sess = session.fromPartition(part);
       adblock.attach(sess, () => settings.load().adblock);

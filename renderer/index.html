@@ -59,6 +59,7 @@
     </div>
 
     <div class="tabmenu" id="tabMenu" hidden></div>
+    <div class="tabprev" id="tabPrev" hidden></div>
 
     <div class="dlbar" id="dlbar" hidden></div>
 
@@ -338,6 +339,14 @@
             <span>超级拖拽（拖链接在新标签打开、拖选中文字直接搜）</span>
           </label>
           <label class="row check">
+            <input type="checkbox" id="setRestoreSession" />
+            <span>启动时接回上次的标签（没配启动页时才生效）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setHoverPreview" />
+            <span>标签悬停预览缩略图（停 0.4 秒出图，30 秒内不重复截）</span>
+          </label>
+          <label class="row check">
             <input type="checkbox" id="setFreeze" />
             <span>后台标签冻结（停计时器与动画）</span>
           </label>
@@ -402,6 +411,18 @@
           <div class="statline">
             <button class="ghost" id="bossApplyBtn">注册</button>
             <span id="bossHint">再按一次收起 / 弹出窗口</span>
+          </div>
+        </section>
+
+        <section>
+          <h3>隐私 <em>无痕即焚</em></h3>
+          <div class="statline">
+            <button class="ghost" id="ghostOpen">开无痕标签</button>
+            <span id="ghostHint">Ctrl+Shift+N · 内存分区，不写 Cookie 与缓存</span>
+          </div>
+          <div class="statline">
+            <button class="ghost" id="privacyClear">清除痕迹</button>
+            <span id="privacyHint">Ctrl+Shift+Delete · 缓存 / 存储 / 网页副本 / 快照 / 使用记录</span>
           </div>
         </section>
 

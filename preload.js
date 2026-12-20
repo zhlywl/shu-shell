@@ -72,4 +72,6 @@ contextBridge.exposeInMainWorld('shu', {
   bmExport: (list) => ipcRenderer.invoke('bm:export', list),
   proxyApply: () => ipcRenderer.invoke('proxy:apply'),
   bossApply: () => ipcRenderer.invoke('boss:apply'),
+  privacyClear: () => ipcRenderer.invoke('privacy:clear'),
+  sessionFlush: (list) => ipcRenderer.send('session:flush', list),
 });

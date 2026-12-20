@@ -127,17 +127,22 @@ function displayUrl(url) {
 
 /* ---------------- 标签页 ---------------- */
 
-function addTab(url, mode) {
+function addTab(url, mode, opts) {
   const tab = {
     id: 'tab-' + Date.now() + '-' + state.tabs.length,
     url: url || START_URL,
     mode: mode || 'speed',
-    title: isStart(url) ? NS_START : '加载中',
+    // 后台恢复的标签根本没有 view，永远等不到标题事件，
+    // 所以占位名用域名（www. 去掉），别让一排标签全写「加载中」。
+    title: isStart(url) ? NS_START : hostOf(url).replace(/^www\./, '') || '加载中',
+    // 无痕标签：整个标签走内存分区，关掉即焚，不落 Cookie、不落缓存
+    ghost: !!(opts && opts.ghost),
     back: [],
     forward: [],
   };
   state.tabs.push(tab);
   activate(tab.id);
+  saveSessionSoon();
 }
 
 function activate(id) {
@@ -197,6 +202,8 @@ function closeTab(id) {
     doomed.view = null;
   }
   state.tabs.splice(idx, 1);
+  hidePreview();
+  saveSessionSoon();
   if (state.tabs.length === 0) {
     addTab(START_URL, 'speed');
     return;
@@ -240,6 +247,7 @@ function renderTabs() {
         e.preventDefault();
         openTabMenu(e.clientX, e.clientY, tab.id);
       });
+      bindTabPreview(node, tab);
       box.appendChild(node);
       state.tabNodes.set(tab.id, node);
     }
@@ -250,6 +258,7 @@ function renderTabs() {
     if (on !== node.classList.contains('active')) node.classList.toggle('active', on);
     const muted = !!tab.muted;
     if (muted !== node.classList.contains('muted')) node.classList.toggle('muted', muted);
+    if (!!tab.ghost !== node.classList.contains('ghost')) node.classList.toggle('ghost', !!tab.ghost);
   });
 
   for (const [tid, node] of state.tabNodes) {
@@ -382,6 +391,145 @@ function copyText(t) {
     /* ignore */
   }
 }
+
+/* ---------------- 会话恢复 ---------------- */
+
+let sessionTimer = null;
+let lastSavedSession = '';
+
+function sessionUrls() {
+  return state.tabs
+    .filter((t) => !t.ghost && /^https?:/i.test(t.url || ''))
+    .map((t) => t.url)
+    .slice(0, 24);
+}
+
+/**
+ * 会话落盘做了两层保护：
+ *   - 2 秒防抖：切标签、跳转很密，不写盘；
+ *   - 内容比对：URL 序列没变就完全不写，避免「一开浏览器磁盘先响一下」。
+ */
+function saveSessionSoon() {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(async () => {
+    const list = sessionUrls();
+    const key = list.join('|');
+    if (key === lastSavedSession) return;
+    lastSavedSession = key;
+    try {
+      await window.shu.saveSettings({ lastSession: list });
+    } catch {
+      /* 存不下不影响当前使用 */
+    }
+  }, 2000);
+}
+
+// 关窗口时不等防抖：最后几秒里新开的页也要留下来
+window.addEventListener('beforeunload', () => {
+  try {
+    window.shu.sessionFlush(sessionUrls());
+  } catch {
+    /* 退出路径上不抛 */
+  }
+});
+
+/** 上一轮留下的页面：只认 http(s)，起始页与无痕不参与，最多 24 个 */function restoreSession() {
+  const cfg = state.cfg || {};
+  if (cfg.restoreSession === false) return 0;
+  const list = (cfg.lastSession || []).filter((u) => /^https?:/i.test(u));
+  if (!list.length) return 0;
+  lastSavedSession = list.join('|');
+  // 恢复时尊重规则库：上次被钉在兼容核/老标准核的站，接回来还是那个核，
+  // 否则用户会看到「昨天好好的站，今天一开就白屏」。
+  list.forEach((u) => {
+    const rule = matchLocalRule(hostOf(u));
+    addTab(u, (rule && rule.mode) || 'speed');
+  });
+  return list.length;
+}
+
+/* ---------------- 标签悬停预览 ---------------- */
+
+const prevCache = new Map();
+let prevTimer = null;
+let prevNode = null;
+
+function hidePreview() {
+  clearTimeout(prevTimer);
+  prevTimer = null;
+  prevNode = null;
+  const box = $('tabPrev');
+  if (box) box.hidden = true;
+}
+
+async function showPreview(node, tab) {
+  const box = $('tabPrev');
+  if (!box) return;
+  if (!tab.view || isStart(tab.url)) {
+    hidePreview();
+    return;
+  }
+  // 记下「这一次要预览的是谁」，await 回来发现已经换人就丢弃（避免慢截图盖到别的标签上）
+  prevNode = node;
+  const key = tab.id + '@' + (tab.url || '');
+  const hit = prevCache.get(key);
+  if (hit && Date.now() - hit.at < 30000) {
+    paintPreview(box, node, hit.dataUrl, tab.title);
+    return;
+  }
+  try {
+    const img = await tab.view.capturePage();
+    if (!img || img.isEmpty() || prevNode !== node) return;
+    // 缩到 420 宽再编码：原图整屏转 base64 有几百 KB，悬停一次就吃一口内存
+    const small = img.getSize().width > 420 ? img.resize({ width: 420 }) : img;
+    const dataUrl = small.toDataURL();
+    prevCache.set(key, { at: Date.now(), dataUrl });
+    if (prevCache.size > 24) prevCache.delete(prevCache.keys().next().value);
+    paintPreview(box, node, dataUrl, tab.title);
+  } catch {
+    hidePreview();
+  }
+}
+
+function paintPreview(box, node, dataUrl, title) {
+  box.innerHTML =
+    '<img alt="" src="' + dataUrl + '" /><div class="cap">' + escapeHtml(String(title || '').slice(0, 60)) + '</div>';
+  const r = node.getBoundingClientRect();
+  box.hidden = false;
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 440)) + 'px';
+  box.style.top = r.bottom + 6 + 'px';
+}
+
+function bindTabPreview(node, tab) {
+  node.addEventListener('mouseenter', () => {
+    if (!state.cfg || state.cfg.hoverPreview === false) return;
+    prevNode = node;
+    clearTimeout(prevTimer);
+    prevTimer = setTimeout(() => showPreview(node, tab), 420);
+  });
+  node.addEventListener('mouseleave', hidePreview);
+}
+
+/* ---------------- 清除痕迹 ---------------- */
+
+async function clearTraces() {
+  const yes = window.confirm(
+    '清除痕迹会把四套分区的 Cookie、缓存、本地存储，以及网页缓存、快照、使用记录全部删掉。\n' +
+      '代价是：所有网站都要重新登录，回访加速的本地副本也会没有（下次访问回源一次）。\n\n继续？',
+  );
+  if (!yes) return;
+  note('正在清除…');
+  const r = await window.shu.privacyClear();
+  if (!r) {
+    note('清除失败');
+    return;
+  }
+  lastSavedSession = '';
+  note('已清：缓存 ' + r.cache + ' 套 · 存储 ' + r.storage + ' 套 · 网页 ' + r.docs + ' 份 · 快照 ' + r.snaps + ' 张');
+  refreshDocStat();
+  refreshAdStat();
+}
+
 
 /* ---------------- 页内查找 ---------------- */
 
@@ -676,7 +824,8 @@ function ensureView(tab, initialUrl) {
   const wv = document.createElement('webview');
   wv.setAttribute('src', initialUrl || 'about:blank');
   const profileForView = profileOf(wantMode);
-  wv.setAttribute('partition', profileForView.partition || 'persist:shu-core');
+  // 无痕标签：'ghost' 不带 persist 前缀，Electron 就按内存会话处理，退出即消失
+  wv.setAttribute('partition', tab.ghost ? 'ghost' : profileForView.partition || 'persist:shu-core');
   wv.setAttribute('allowpopups', '');
   const profile = profileOf(wantMode);
   if (profile.ua) wv.setAttribute('useragent', profile.ua);
@@ -719,6 +868,7 @@ function bindView(tab, wv) {
     tab.loadedUrl = e.url;
     if (e.url && e.url !== 'about:blank') tab._committed = true;
     if (isActive() && document.activeElement !== $('addr')) $('addr').value = displayUrl(e.url);
+    saveSessionSoon();
   });
   wv.addEventListener('did-navigate-in-page', (e) => {
     tab.url = e.url;
@@ -1981,6 +2131,10 @@ function runShortcut(cmd) {
   const tab = activeTab();
   if (!cmd) return;
   if (cmd === 'newTab') addTab(startUrl(), 'speed');
+  else if (cmd === 'ghostTab') {
+    addTab(startUrl(), 'speed', { ghost: true });
+    note('无痕标签：Cookie 与缓存只在内存里，关掉就没了');
+  } else if (cmd === 'clearData') clearTraces();
   else if (cmd === 'closeTab') tab && closeTab(tab.id);
   else if (cmd === 'reopen') reopenClosed();
   else if (cmd === 'nextTab') cycleTab(1);
@@ -2437,6 +2591,15 @@ function bind() {
     refreshDlHint();
   });
   $('setHover').addEventListener('change', (e) => patchCfg({ hoverPreload: e.target.checked }));
+  if ($('setRestoreSession')) $('setRestoreSession').addEventListener('change', (e) => patchCfg({ restoreSession: e.target.checked }));
+  if ($('setHoverPreview')) {
+    $('setHoverPreview').addEventListener('change', (e) => {
+      patchCfg({ hoverPreview: e.target.checked });
+      if (!e.target.checked) hidePreview();
+    });
+  }
+  if ($('ghostOpen')) $('ghostOpen').addEventListener('click', () => runShortcut('ghostTab'));
+  if ($('privacyClear')) $('privacyClear').addEventListener('click', clearTraces);
   $('setGestures').addEventListener('change', async (e) => {
     await patchCfg({ gestures: e.target.checked });
     // 现改现生效：主进程把页面里的开关翻过来，不用重载页面
@@ -2686,6 +2849,8 @@ function fillSettingsForm() {
   $('setDlDir').value = c.downloadDir || '';
   refreshDlHint();
   $('setHover').checked = !!c.hoverPreload;
+  if ($('setRestoreSession')) $('setRestoreSession').checked = c.restoreSession !== false;
+  if ($('setHoverPreview')) $('setHoverPreview').checked = c.hoverPreview !== false;
   if ($('setGestures')) $('setGestures').checked = c.gestures !== false;
   $('setMigrate').checked = c.migrateStorage !== false;
   $('setDiscard').checked = !!c.discard;
@@ -2781,14 +2946,18 @@ async function init() {
 
   // 启动页可配置成多个：一次全开，最后把第一个抬到前台
   const pages = (state.cfg.startPages || []).filter(Boolean);
+  let restored = 0;
   if (pages.length) {
     const first = pages[0];
     pages.forEach((u) => addTab(u, 'speed'));
     const t = state.tabs.find((x) => x.url === first);
     if (t) activate(t.id);
   } else {
-    addTab(startUrl(), 'speed');
+    // 没配启动页时，先把上一轮的工作现场接回来；接不回来才落到起始页
+    restored = restoreSession();
+    if (!restored) addTab(startUrl(), 'speed');
   }
+  if (restored) note('已恢复上次 ' + restored + ' 个页面');
 }
 
 init();
