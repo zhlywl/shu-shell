@@ -1,0 +1,8 @@
+modern.html       需≥65       77 分  base  77  ×1      PASS  无否决
+login.html        需≥40       58 分  base  58  ×1      PASS  无否决
+blank.html        需≤25       14 分  base  32  ×0.45   PASS  空白占比×0.45
+ie-notice.html    需≤45       11 分  base  51  ×0.23   PASS  兼容性告示×0.5 空白占比×0.45
+mojibake.html     需≤30       13 分  base  63  ×0.2    PASS  乱码占比×0.2
+broken.html       需≤55       35 分  base  52  ×0.68   PASS  横向溢出×0.85 图片失败×0.8
+
+通过线 68　区间命中 6/6

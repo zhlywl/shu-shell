@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>断图与溢出</title>
+    <style>
+      body { margin: 0; font: 15px/1.7 sans-serif; background: #fff; }
+      .wrap { width: 900px; margin: 30px auto; }
+      .row { display: flex; gap: 8px; }
+      .row img { width: 180px; height: 120px; border: 1px solid #ddd; background: #f3f3f3; }
+      .wide { width: 1600px; height: 40px; background: #eee; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h2>附件清单</h2>
+      <div class="row">
+        <img src="missing-1.png" alt="" />
+        <img src="missing-2.png" alt="" />
+        <img src="missing-3.png" alt="" />
+        <img src="missing-4.png" alt="" />
+      </div>
+      <p>以下附件因服务器迁移暂时无法显示，请稍后重试或联系管理员。</p>
+      <div class="wide"></div>
+    </div>
+  </body>
+</html>

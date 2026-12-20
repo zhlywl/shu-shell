@@ -44,6 +44,11 @@ const DEFAULTS = {
   downloadGuard: true,
   bookmarks: [],
   startPages: [],
+  superDrag: true,
+  dragSearch: 'https://www.bing.com/search?q=',
+  gesturesMap: {},
+  proxy: { mode: 'system', rules: '' },
+  bossKey: 'Alt+`',
   branding: { preset: 'brass', logo: '枢', accent: '#9c6b2f', bg: '#edefea', ink: '#171a18' },
 };
 
@@ -147,10 +152,51 @@ function sanitize(raw) {
         url: normUrl(b && b.url),
       }))
       .filter((b) => b.url)
-      .slice(0, 40),
+      .slice(0, 2000),
     startPages: (Array.isArray(r.startPages) ? r.startPages : []).map(normUrl).filter(Boolean).slice(0, 12),
+    superDrag: r.superDrag !== false,
+    dragSearch: normUrl(r.dragSearch) || DEFAULTS.dragSearch,
+    gesturesMap: normGesturesMap(r.gesturesMap),
+    proxy: normProxy(r.proxy),
+    bossKey: normKey(r.bossKey),
     branding: normBranding(r.branding),
   };
+}
+
+/** 手势映射：pattern（大小写无关的 URL 缩写，如 lr / dr）→ 动作名 */
+const GESTURE_ACTIONS = ['back', 'forward', 'top', 'bottom', 'closeTab', 'newTab', 'reload', 'reopen'];
+
+function normGesturesMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw)
+    .slice(0, 40)
+    .forEach((k) => {
+      const pat = String(k || '')
+        .trim()
+        .toLowerCase();
+      const act = String(raw[k] || '').trim();
+      if (!/^[lrud]{1,3}$/.test(pat)) return;
+      if (!GESTURE_ACTIONS.includes(act)) return;
+      out[pat] = act;
+    });
+  return out;
+}
+
+function normProxy(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const mode = ['system', 'direct', 'custom'].includes(r.mode) ? r.mode : 'system';
+  return { mode, rules: String(r.rules || '').slice(0, 300) };
+}
+
+/** 老板键：只收 Electron accelerator 里安全的字符，避免注册时抛错 */
+function normKey(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return DEFAULTS.bossKey;
+  if (!/^(Alt|Control|CommandOrControl|Command|Shift|Super)(\+(Alt|Control|Shift|Super))*\+[A-Za-z0-9`~!@#$%^&*()_+\-=[\]{};':",.<>/?\\|]$/.test(s)) {
+    return DEFAULTS.bossKey;
+  }
+  return s;
 }
 
 function normBranding(raw) {

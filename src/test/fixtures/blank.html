@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>白屏</title>
+    <style>
+      body { margin: 0; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // 模拟脚本报错后什么都没渲染出来的站点
+      setTimeout(() => {
+        throw new Error('bundle failed');
+      }, 10);
+    </script>
+  </body>
+</html>

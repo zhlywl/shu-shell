@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
-const { app, BrowserWindow, ipcMain, session, Menu, webContents, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Menu, webContents, shell, dialog, globalShortcut } = require('electron');
 const { loadRules, saveRules, matchRule, bumpHit, learnRule } = require('./engine/rules');
 const { PASS_LINE, GAIN_LINE, probeUrl } = require('./engine/probe');
 const docStore = require('./engine/docstore');
@@ -14,6 +14,7 @@ const guard = require('./engine/guard');
 const adsubs = require('./engine/adbsub');
 const usage = require('./engine/usage');
 const extensions = require('./engine/extensions');
+const bookmarkFile = require('./engine/bookmarks');
 
 /**
  * 要挂扩展的分区。扩展是「每个 session 一份」的：
@@ -575,11 +576,29 @@ async function installGesture(wcId) {
   } catch {
     /* 绑过就算 */
   }
+  try {
+    await dbg.sendCommand('Runtime.addBinding', { name: '__shuDrag' });
+  } catch {
+    /* 绑过就算 */
+  }
   if (!installGesture.wired) installGesture.wired = new Set();
   if (!installGesture.wired.has(wcId)) {
     installGesture.wired.add(wcId);
     dbg.on('message', (_e, method, params) => {
-      if (method !== 'Runtime.bindingCalled' || !params || params.name !== '__shuGesture') return;
+      if (method !== 'Runtime.bindingCalled' || !params) return;
+      if (params.name === '__shuDrag') {
+        let d = null;
+        try {
+          d = JSON.parse(params.payload || 'null');
+        } catch {
+          d = null;
+        }
+        if (d && d.kind && d.value && win && !win.isDestroyed()) {
+          win.webContents.send('shell:drag', { kind: d.kind, value: String(d.value).slice(0, 2000) });
+        }
+        return;
+      }
+      if (params.name !== '__shuGesture') return;
       let act = '';
       try {
         const v = JSON.parse(params.payload || '""');
@@ -608,6 +627,10 @@ async function installGesture(wcId) {
         (cfg.gestures !== false) +
         ';window.__shuGestureColor=' +
         JSON.stringify((cfg.branding && cfg.branding.accent) || '#9c6b2f') +
+        ';window.__shuDragOn=' +
+        (cfg.superDrag !== false) +
+        ';window.__shuGestureMap=' +
+        JSON.stringify(cfg.gesturesMap || {}) +
         ';',
       returnByValue: true,
     });
@@ -653,6 +676,133 @@ function dbgFor(wcId) {
   return wc.debugger;
 }
 
+/* ---------------- 代理 · 老板键 · 截图 · 书签 ---------------- */
+
+/** 代理：三个分区 + 默认会话一起改，只在下一次导航生效（不会打断正在加载的页面） */
+async function applyProxy() {
+  const cfg = settings.load();
+  const p = cfg.proxy || { mode: 'system', rules: '' };
+  let config = { mode: 'system' };
+  if (p.mode === 'direct') config = { mode: 'direct' };
+  else if (p.mode === 'custom' && p.rules) config = { mode: 'fixed_servers', proxyRules: p.rules };
+  const sessions = [session.defaultSession, ...PARTITIONS.map((x) => session.fromPartition(x))];
+  const out = [];
+  for (const s of sessions) {
+    try {
+      await s.setProxy(config);
+      out.push(true);
+    } catch (err) {
+      out.push(String((err && err.message) || err));
+    }
+  }
+  return { ok: out.every((x) => x === true), mode: config.mode, detail: out };
+}
+
+/** 老板键：再按一次切回来。注册失败（被别的软件占了）就返回原因，不静默 */
+function applyBossKey() {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    /* ignore */
+  }
+  const key = settings.load().bossKey;
+  if (!key) return { ok: true, key: '' };
+  try {
+    const got = globalShortcut.register(key, () => {
+      if (!win || win.isDestroyed()) return;
+      if (win.isVisible() && !win.isMinimized()) {
+        win.hide();
+      } else {
+        win.show();
+        win.focus();
+      }
+    });
+    return got ? { ok: true, key } : { ok: false, key, reason: '这个组合被别的程序占了' };
+  } catch (err) {
+    return { ok: false, key, reason: String((err && err.message) || err) };
+  }
+}
+
+function savePng(buf, suggested) {
+  const r0 = dialog.showSaveDialogSync(win, {
+    title: '保存截图',
+    defaultPath: path.join(app.getPath('pictures'), suggested),
+    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+  });
+  if (!r0) return { ok: false, reason: 'cancel' };
+  try {
+    fs.writeFileSync(r0, buf);
+    return { ok: true, file: r0 };
+  } catch (err) {
+    return { ok: false, reason: String((err && err.message) || err) };
+  }
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+function wireDesktopIpc() {
+  // 可视区截图：渲染端拿 NativeImage 转 PNG 递过来
+  ipcMain.handle('shot:save', (_e, payload) => {
+    const bytes = payload && payload.png;
+    if (!bytes) return { ok: false, reason: '没有图' };
+    return savePng(Buffer.from(bytes), '枢截图-' + stamp() + '.png');
+  });
+
+  // 整页截图：走 CDP，能拿到视口外的部分
+  ipcMain.handle('shot:full', async (_e, wcId) => {
+    const dbg = dbgFor(Number(wcId) || 0);
+    if (!dbg) return { ok: false, reason: '这个标签还没就绪' };
+    try {
+      const r = await dbg.sendCommand('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        fromSurface: true,
+      });
+      return savePng(Buffer.from(r.data, 'base64'), '枢整页-' + stamp() + '.png');
+    } catch (err) {
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
+  });
+
+  ipcMain.handle('bm:import', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '导入书签（Chrome / Edge / Firefox / 搜狗 / 360 导出的 HTML 都吃）',
+      properties: ['openFile'],
+      filters: [{ name: '书签 HTML', extensions: ['html', 'htm'] }],
+    });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancel' };
+    try {
+      const text = fs.readFileSync(r.filePaths[0], 'utf8');
+      const items = bookmarkFile.parseHtml(text);
+      return { ok: true, items };
+    } catch (err) {
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
+  });
+
+  ipcMain.handle('bm:export', async (_e, list) => {
+    const r0 = dialog.showSaveDialogSync(win, {
+      title: '导出书签',
+      defaultPath: path.join(app.getPath('documents'), '枢浏览器-书签.html'),
+      filters: [{ name: '书签 HTML', extensions: ['html'] }],
+    });
+    if (!r0) return { ok: false, reason: 'cancel' };
+    try {
+      fs.writeFileSync(r0, bookmarkFile.toHtml(list || []), 'utf8');
+      return { ok: true, file: r0 };
+    } catch (err) {
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
+  });
+
+  ipcMain.handle('proxy:apply', () => applyProxy());
+  ipcMain.handle('boss:apply', () => applyBossKey());
+}
+
 /**
  * 键盘：照 360 / 搜狗 的习惯做一张表，壳与网页两边共用。
  * 返回动作名（渲染端执行），返回空串表示不拦、交给网页。
@@ -669,6 +819,7 @@ function shortcutOf(input) {
   if (ctrl && !shift && k === 'w') return 'closeTab';
   if (ctrl && k === 'tab') return shift ? 'prevTab' : 'nextTab';
   if (ctrl && !alt && /^[1-9]$/.test(k)) return 'tabN:' + k;
+  if (ctrl && !shift && k === 'f') return 'find';
   if (ctrl && !shift && k === 'l') return 'focusAddr';
   if (alt && k === 'd') return 'focusAddr';
   if (!ctrl && !alt && k === 'f6') return 'focusAddr';
@@ -735,8 +886,13 @@ function createWindow() {
       if (settings.load().hoverPreload) installHover(guest.id);
       installGesture(guest.id);
     });
-    guest.setWindowOpenHandler(({ url }) => {
-      if (process.env.SHU_DEBUG) console.log('[newtab]', url);
+    // 页内查找的计数从 guest 转回界面：
+    // <webview> 自身的 found-in-page 在实测里不触发（findInPage 返回了 requestId，事件却不来），
+    // 只有主进程这一侧的 webContents 事件是可靠的。
+    guest.on('found-in-page', (_ev, result) => {
+      if (win && !win.isDestroyed()) win.webContents.send('shell:found', { wcId: guest.id, result });
+    });
+    guest.setWindowOpenHandler(({ url }) => {      if (process.env.SHU_DEBUG) console.log('[newtab]', url);
       try {
         if (/^https?:/i.test(url) || /^file:/i.test(url)) {
           win.webContents.send('shell:newtab', { url, foreground: true });
@@ -930,6 +1086,14 @@ app.whenReady().then(() => {
     if (process.env.SHU_DEBUG) console.log('[ext]', JSON.stringify(r));
   });
 
+  // 桌面级设置：IPC 先挂上，代理与老板键再各自落地
+  wireDesktopIpc();
+  applyProxy().then((r) => {
+    if (process.env.SHU_DEBUG) console.log('[proxy]', JSON.stringify(r));
+  });
+  const bk = applyBossKey();
+  if (process.env.SHU_DEBUG) console.log('[boss]', JSON.stringify(bk));
+
 
   /**
    * 预连接：地址栏刚敲出域名就先做 DNS + TCP + TLS，
@@ -1118,7 +1282,16 @@ app.whenReady().then(() => {
       if (!wc || wc.isDestroyed()) continue;
       try {
         await wc.debugger.sendCommand('Runtime.evaluate', {
-          expression: 'window.__shuGestureOn=' + (!!on) + ';window.__shuGestureColor=' + JSON.stringify(accent) + ';',
+          expression:
+            'window.__shuGestureOn=' +
+            (!!on) +
+            ';window.__shuGestureColor=' +
+            JSON.stringify(accent) +
+            ';window.__shuDragOn=' +
+            (cfg.superDrag !== false) +
+            ';window.__shuGestureMap=' +
+            JSON.stringify(cfg.gesturesMap || {}) +
+            ';',
           returnByValue: true,
         });
         n += 1;

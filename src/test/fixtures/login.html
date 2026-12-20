@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>登录页</title>
+    <style>
+      body { margin: 0; font: 14px/1.7 -apple-system, sans-serif; background: #eef1ec; }
+      .box { width: 360px; margin: 100px auto; background: #fff; border: 1px solid #d5dad1; padding: 26px; }
+      h2 { margin: 0 0 18px; font-size: 18px; }
+      label { display: block; font-size: 12px; color: #666; margin: 12px 0 4px; }
+      input { width: 100%; box-sizing: border-box; padding: 7px; border: 1px solid #ccd1c8; }
+      button { margin-top: 18px; width: 100%; padding: 9px; background: #1f2a26; color: #fff; border: 0; }
+      .hint { font-size: 12px; color: #888; margin-top: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <h2>统一身份认证</h2>
+      <label>账号</label>
+      <input type="text" placeholder="工号或手机号" />
+      <label>密码</label>
+      <input type="password" placeholder="密码" />
+      <button type="button">登录</button>
+      <div class="hint">连续五次输错将锁定账户三十分钟。</div>
+    </div>
+  </body>
+</html>

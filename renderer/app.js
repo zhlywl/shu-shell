@@ -226,6 +226,20 @@ function renderTabs() {
         e.stopPropagation();
         closeTab(tab.id);
       });
+      // 360 / 搜狗 的老习惯：双击标签关、中键点标签关
+      node.addEventListener('dblclick', (e) => {
+        if (!e.target.classList.contains('close')) closeTab(tab.id);
+      });
+      node.addEventListener('auxclick', (e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          closeTab(tab.id);
+        }
+      });
+      node.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openTabMenu(e.clientX, e.clientY, tab.id);
+      });
       box.appendChild(node);
       state.tabNodes.set(tab.id, node);
     }
@@ -234,6 +248,8 @@ function renderTabs() {
     if (label.textContent !== text) label.textContent = text;
     const on = tab.id === state.activeId;
     if (on !== node.classList.contains('active')) node.classList.toggle('active', on);
+    const muted = !!tab.muted;
+    if (muted !== node.classList.contains('muted')) node.classList.toggle('muted', muted);
   });
 
   for (const [tid, node] of state.tabNodes) {
@@ -253,7 +269,363 @@ function renderTabs() {
   }
 }
 
+/* ---------------- 标签右键菜单 ---------------- */
+
+function closeTabMenu() {
+  const m = $('tabMenu');
+  if (m) {
+    m.hidden = true;
+    m.innerHTML = '';
+  }
+}
+
+/** 菜单只对「当前标签」做增删，别的标签的视图一律不碰，避免误伤正在加载的页 */
+function openTabMenu(x, y, id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab) return;
+  const idx = state.tabs.indexOf(tab);
+  const m = $('tabMenu');
+  const items = [
+    { t: '关闭标签', k: 'Ctrl+W', act: () => closeTab(id) },
+    { t: '关闭其他标签', k: '', act: () => closeOtherTabs(id) },
+    { t: '关闭右侧标签', k: '', act: () => closeRightTabs(id), off: idx === state.tabs.length - 1 },
+    { sep: true },
+    { t: tab.muted ? '取消静音' : '标签静音', k: '', act: () => toggleMute(id) },
+    { t: '刷新此标签', k: 'F5', act: () => reloadTabById(id) },
+    { t: '复制网址', k: '', act: () => copyText(tab.url) },
+    { t: '复制标题', k: '', act: () => copyText(tab.title || tab.url) },
+  ];
+  m.innerHTML = '';
+  items.forEach((it) => {
+    if (it.sep) {
+      const hr = document.createElement('div');
+      hr.className = 'sep';
+      m.appendChild(hr);
+      return;
+    }
+    const b = document.createElement('button');
+    b.className = 'mi';
+    b.disabled = !!it.off;
+    b.innerHTML = '<span>' + escapeHtml(it.t) + '</span><em>' + escapeHtml(it.k || '') + '</em>';
+    b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTabMenu();
+      it.act();
+    });
+    m.appendChild(b);
+  });
+  m.hidden = false;
+  m.style.left = Math.min(x, window.innerWidth - 210) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 280) + 'px';
+}
+
+function closeOtherTabs(id) {
+  state.tabs.filter((t) => t.id !== id).forEach((t) => {
+    if (t.view) {
+      try {
+        t.view.remove();
+      } catch {
+        /* ignore */
+      }
+      t.view = null;
+    }
+  });
+  state.tabs = state.tabs.filter((t) => t.id === id);
+  activate(id);
+}
+
+function closeRightTabs(id) {
+  const idx = state.tabs.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  state.tabs.slice(idx + 1).forEach((t) => {
+    if (t.view) {
+      try {
+        t.view.remove();
+      } catch {
+        /* ignore */
+      }
+      t.view = null;
+    }
+  });
+  state.tabs = state.tabs.slice(0, idx + 1);
+  activate(id);
+}
+
+function toggleMute(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab || !tab.view) return;
+  const next = !tab.muted;
+  try {
+    tab.view.setAudioMuted(next);
+    tab.muted = next;
+    renderTabs();
+  } catch {
+    /* ignore */
+  }
+}
+
+function reloadTabById(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab || !tab.view) return;
+  try {
+    tab.view.reload();
+  } catch {
+    /* ignore */
+  }
+}
+
+function copyText(t) {
+  try {
+    navigator.clipboard.writeText(String(t || ''));
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ---------------- 页内查找 ---------------- */
+
+const findState = { open: false, text: '', matches: 0, active: 0 };
+
+function openFind() {
+  const bar = $('findbar');
+  if (!bar) return;
+  findState.open = true;
+  bar.hidden = false;
+  const inp = $('findInput');
+  inp.focus();
+  inp.select();
+  // 有选中文字就带进来，这是所有浏览器的默认行为
+  const tab = activeTab();
+  if (tab && tab.view) {
+    try {
+      const sel = window.getSelection && window.getSelection().toString();
+      if (sel && !inp.value) inp.value = sel.slice(0, 80);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (inp.value) runFind(false);
+}
+
+function closeFind() {
+  const bar = $('findbar');
+  if (bar) bar.hidden = true;
+  findState.open = false;
+  const tab = activeTab();
+  if (tab && tab.view) {
+    try {
+      tab.view.stopFindInPage('clearSelection');
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function runFind(forward) {
+  const tab = activeTab();
+  const text = ($('findInput') && $('findInput').value) || '';
+  if (!tab || !tab.view) return;
+  if (!text) {
+    closeFind();
+    return;
+  }
+  try {
+    tab.view.findInPage(text, {
+      forward: forward !== false,
+      findNext: findState.text === text,
+      matchCase: !!($('findCase') && $('findCase').checked),
+    });
+  } catch {
+    /* ignore */
+  }
+  findState.text = text;
+}
+
+function onFoundInPage(e) {
+  const r = (e && e.result) || {};
+  findState.matches = r.matches || 0;
+  findState.active = r.activeMatchOrdinal || 0;
+  const box = $('findCount');
+  if (box) box.textContent = findState.matches ? findState.active + ' / ' + findState.matches : '没有找到';
+}
+
+/* ---------------- 截图 ---------------- */
+
+async function shotViewport() {
+  const tab = activeTab();
+  if (!tab || !tab.view) return;
+  try {
+    const img = await tab.view.capturePage();
+    if (!img || img.isEmpty()) {
+      note('这一页还没画出来，稍等一下再截');
+      return;
+    }
+    const r = await window.shu.shotSave(img.toPNG());
+    note(r && r.ok ? '已保存截图' : '截图未保存：' + ((r && r.reason) || '未知'));
+  } catch (err) {
+    note('截图失败：' + String((err && err.message) || err));
+  }
+}
+
+async function shotFull() {
+  const tab = activeTab();
+  if (!tab || !tab.view) return;
+  const wcId = wcIdOf(tab);
+  if (!wcId) {
+    note('这个标签还没就绪');
+    return;
+  }
+  const r = await window.shu.shotFull(wcId);
+  note(r && r.ok ? '整页截图已保存' : '整页截图未保存：' + ((r && r.reason) || '未知'));
+}
+
+/* ---------------- 书签管理 ---------------- */
+
+async function renderBmList() {
+  const box = $('bmList');
+  if (!box) return;
+  const cfg = state.cfg || (await window.shu.getSettings());
+  state.cfg = cfg;
+  const list = cfg.bookmarks || [];
+  box.innerHTML = list.length
+    ? list
+        .map(
+          (b, i) =>
+            '<div class="bmrow"><span class="t" title="' +
+            escapeHtml(b.url) +
+            '">' +
+            escapeHtml(b.title || b.url) +
+            '</span><button class="x" data-i="' +
+            i +
+            '">删</button></div>',
+        )
+        .join('')
+    : '<p class="tip">还没有书签。导入别家的 HTML，或者在任何页面按 Ctrl+D。</p>';
+  box.querySelectorAll('.x').forEach((btn) => {
+    btn.addEventListener('mousedown', async (e) => {
+      e.preventDefault();
+      const i = Number(btn.dataset.i);
+      const next = (state.cfg.bookmarks || []).slice();
+      next.splice(i, 1);
+      state.cfg = await window.shu.saveSettings({ bookmarks: next });
+      renderBookmarks();
+      renderBmList();
+    });
+  });
+}
+
+async function importBookmarks() {
+  const r = await window.shu.bmImport();
+  if (!r || !r.ok) {
+    if (r && r.reason && r.reason !== 'cancel') note('导入失败：' + r.reason);
+    return;
+  }
+  const items = r.items || [];
+  if (!items.length) {
+    note('这个文件里没有找到书签');
+    return;
+  }
+  const cfg = state.cfg || (await window.shu.getSettings());
+  const merged = (cfg.bookmarks || []).slice();
+  const seen = new Set(merged.map((b) => b.url));
+  let added = 0;
+  items.forEach((it) => {
+    if (seen.has(it.url)) return;
+    seen.add(it.url);
+    merged.push(it);
+    added += 1;
+  });
+  state.cfg = await window.shu.saveSettings({ bookmarks: merged.slice(0, 2000) });
+  renderBookmarks();
+  renderBmList();
+  note('导入 ' + added + ' 条，共 ' + (state.cfg.bookmarks || []).length + ' 条');
+}
+
+async function exportBookmarks() {
+  const cfg = state.cfg || (await window.shu.getSettings());
+  const r = await window.shu.bmExport(cfg.bookmarks || []);
+  note(r && r.ok ? '已导出' : '未导出：' + ((r && r.reason) || '未知'));
+}
+
+/* ---------------- 手势映射设置 ---------------- */
+
+let gestRows = [];
+
+function renderGestRows() {
+  const box = $('gestRows');
+  if (!box) return;
+  box.innerHTML = gestRows
+    .map(
+      (g, i) =>
+        '<div class="gestrow"><input class="gp" data-i="' +
+        i +
+        '" maxlength="3" placeholder="lr" value="' +
+        escapeHtml(g.pattern || '') +
+        '" /><select class="ga" data-i="' +
+        i +
+        '">' +
+        GESTURE_OPTS.map(
+          (o) => '<option value="' + o[0] + '"' + (o[0] === g.action ? ' selected' : '') + '>' + o[1] + '</option>',
+        ).join('') +
+        '</select><button class="ghost gx" data-i="' +
+        i +
+        '">删</button></div>',
+    )
+    .join('');
+  box.querySelectorAll('.gp').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      gestRows[Number(inp.dataset.i)].pattern = inp.value.toLowerCase().replace(/[^lrud]/g, '').slice(0, 3);
+      if (inp.value !== gestRows[Number(inp.dataset.i)].pattern) inp.value = gestRows[Number(inp.dataset.i)].pattern;
+    });
+  });
+  box.querySelectorAll('.ga').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      gestRows[Number(sel.dataset.i)].action = sel.value;
+    });
+  });
+  box.querySelectorAll('.gx').forEach((btn) => {
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      gestRows.splice(Number(btn.dataset.i), 1);
+      renderGestRows();
+    });
+  });
+}
+
+const GESTURE_OPTS = [
+  ['back', '后退'],
+  ['forward', '前进'],
+  ['top', '到页顶'],
+  ['bottom', '到页底'],
+  ['closeTab', '关标签'],
+  ['newTab', '新标签'],
+  ['reload', '刷新'],
+  ['reopen', '恢复关闭的标签'],
+];
+
+function gestRowsFromMap(map) {
+  const rows = Object.keys(map || {}).map((k) => ({ pattern: k, action: map[k] }));
+  if (!rows.length) {
+    rows.push({ pattern: 'dr', action: 'closeTab' }, { pattern: 'ur', action: 'newTab' }, { pattern: 'ud', action: 'reload' });
+  }
+  return rows;
+}
+
+async function saveGestures() {
+  const map = {};
+  gestRows.forEach((g) => {
+    if (g.pattern && g.action) map[g.pattern] = g.action;
+  });
+  state.cfg = await window.shu.saveSettings({ gesturesMap: map });
+  await window.shu.gestureSet((state.cfg && state.cfg.gestures) !== false);
+  const hint = $('gestHint');
+  if (hint) hint.textContent = '已保存 ' + Object.keys(map).length + ' 条，现有页面立即生效';
+}
+
 /* ---------------- 视口 ---------------- */
+
+
 
 /**
  * 每个标签页持有自己的 webview，切标签只切显示、不重建、不重载。
@@ -331,6 +703,16 @@ function bindView(tab, wv) {
   wv.addEventListener('page-title-updated', (e) => {
     tab.title = e.title;
     renderTabs();
+  });
+  // 页内查找的计数只画在查找条上，不碰标签渲染
+  wv.addEventListener('found-in-page', (e) => {
+    if (isActive()) onFoundInPage(e);
+  });
+  wv.addEventListener('media-started-playing', () => {
+    tab.playing = true;
+  });
+  wv.addEventListener('media-paused', () => {
+    tab.playing = false;
   });
   wv.addEventListener('did-navigate', (e) => {
     tab.url = e.url;
@@ -883,6 +1265,7 @@ function openTools() {
   $('tools').hidden = false;
   updateToolStat();
   renderExt();
+  renderBmList();
 }
 
 /** 扩展列表：装了什么、跑在哪个分区、是哪个生态的包 */
@@ -1071,6 +1454,10 @@ function bindTools() {
     await window.shu.docClear();
     $('toolStat').textContent = '网页缓存已清空';
   });
+  $('tlShotView').addEventListener('click', shotViewport);
+  $('tlShotFull').addEventListener('click', shotFull);
+  $('bmImport').addEventListener('click', importBookmarks);
+  $('bmExport').addEventListener('click', exportBookmarks);
   $('tlResetAd').addEventListener('click', async () => {
     await window.shu.adReset();
     $('toolStat').textContent = '广告计数已归零';
@@ -1134,6 +1521,18 @@ function wcIdOf(tab) {
   } catch {
     return 0;
   }
+}
+
+/** 轻提示：借用状态栏一行字，不弹窗、不打断（截图/导入导出这类一次性动作都用它） */
+let noteTimer = null;
+function note(text) {
+  const bar = $('statusEngine');
+  if (!bar) return;
+  bar.textContent = String(text || '').slice(0, 80);
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => {
+    if (bar.textContent === String(text || '').slice(0, 80)) bar.textContent = '—';
+  }, 5000);
 }
 
 function thawTab(tab) {
@@ -1587,6 +1986,7 @@ function runShortcut(cmd) {
   else if (cmd === 'nextTab') cycleTab(1);
   else if (cmd === 'prevTab') cycleTab(-1);
   else if (cmd.startsWith('tabN:')) nthTab(Number(cmd.slice(5)) || 1);
+  else if (cmd === 'find') openFind();
   else if (cmd === 'focusAddr') {
     $('addr').focus();
     $('addr').select();
@@ -1812,9 +2212,26 @@ function bind() {
   }
   if (window.shu.onHover) {
     window.shu.onHover((url) => maybeHoverPreload(url));
+  }
   window.shu.onShortcut((cmd) => runShortcut(cmd));
   window.shu.onGesture((act) => runGesture(act));
-  window.shu.onReloadActive(() => reloadActive());
+  if (window.shu.onDrag) {
+    window.shu.onDrag((d) => {
+      if (!d || !d.value) return;
+      if (d.kind === 'link' && /^https?:/i.test(d.value)) addTab(d.value, 'speed');
+      else if (d.kind === 'text') {
+        const base = (state.cfg && state.cfg.dragSearch) || 'https://www.bing.com/search?q=';
+        addTab(base + encodeURIComponent(d.value), 'speed');
+      }
+    });
+  }
+  if (window.shu.onFound) {
+    window.shu.onFound((p) => {
+      if (!p || !p.result) return;
+      const tab = activeTab();
+      if (!tab || wcIdOf(tab) !== p.wcId) return;
+      onFoundInPage({ result: p.result });
+    });
   }
 
   $('addr').addEventListener('keydown', (e) => {
@@ -2030,6 +2447,54 @@ function bind() {
     }
   });
   $('setMigrate').addEventListener('change', (e) => patchCfg({ migrateStorage: e.target.checked }));
+
+  /* ---- 1.8.0 易用性：查找 / 手势映射 / 拖拽 / 代理 / 老板键 ---- */
+  $('findInput').addEventListener('input', () => runFind(false));
+  $('findInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runFind(!e.shiftKey);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFind();
+    }
+  });
+  $('findNext').addEventListener('click', () => runFind(true));
+  $('findPrev').addEventListener('click', () => runFind(false));
+  $('findClose').addEventListener('click', closeFind);
+  $('findCase').addEventListener('change', () => runFind(false));
+
+  // 点别处就收菜单，这是所有人对右键菜单的预期
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest || !e.target.closest('#tabMenu')) closeTabMenu();
+  });
+
+  if ($('setSuperDrag')) $('setSuperDrag').addEventListener('change', (e) => patchCfg({ superDrag: e.target.checked }));
+  if ($('gestAdd')) {
+    $('gestAdd').addEventListener('click', () => {
+      gestRows.push({ pattern: '', action: 'top' });
+      renderGestRows();
+    });
+    $('gestSave').addEventListener('click', saveGestures);
+  }
+  if ($('proxyApplyBtn')) {
+    $('proxyApplyBtn').addEventListener('click', async () => {
+      const proxy = {
+        mode: $('setProxyMode').value,
+        rules: $('setProxyRules').value.trim(),
+      };
+      await patchCfg({ proxy });
+      const r = await window.shu.proxyApply();
+      $('proxyHint').textContent = r && r.ok ? '已应用：' + proxy.mode + '，下一次导航生效' : '应用失败：' + JSON.stringify(r && r.detail);
+    });
+  }
+  if ($('bossApplyBtn')) {
+    $('bossApplyBtn').addEventListener('click', async () => {
+      await patchCfg({ bossKey: $('setBossKey').value.trim() });
+      const r = await window.shu.bossApply();
+      $('bossHint').textContent = r && r.ok ? '已注册 ' + (r.key || '（空）') : '没注册上：' + ((r && r.reason) || '未知');
+    });
+  }
   $('setDiscard').addEventListener('change', (e) => patchCfg({ discard: e.target.checked }));
   $('setMaxLive').addEventListener('change', (e) => patchCfg({ maxLiveTabs: Number(e.target.value) }));
   $('setFreeze').addEventListener('change', (e) => patchCfg({ tabFreeze: e.target.checked }));
@@ -2245,6 +2710,13 @@ function fillSettingsForm() {
   $('startHint').textContent = (c.startPages || []).length
     ? '已设 ' + c.startPages.length + ' 个启动页'
     : '留空 = 只开起始页';
+  if ($('setSuperDrag')) $('setSuperDrag').checked = c.superDrag !== false;
+  const px = c.proxy || { mode: 'system', rules: '' };
+  if ($('setProxyMode')) $('setProxyMode').value = px.mode || 'system';
+  if ($('setProxyRules')) $('setProxyRules').value = px.rules || '';
+  if ($('setBossKey')) $('setBossKey').value = c.bossKey || '';
+  gestRows = gestRowsFromMap(c.gesturesMap);
+  renderGestRows();
   refreshAdStat();
 }
 

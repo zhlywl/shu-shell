@@ -134,9 +134,18 @@
   ];
 
   function resolve(sequence) {
-    // 只取首尾两段：用户画长一点、中间抖两下，不该判失败
+    // 用户自己定的映射优先：设置里填的 pattern（lr / dr / ud...）压过内置表
+    var map = window.__shuGestureMap || null;
     var s = sequence.join('').toLowerCase();
     if (!s) return '';
+    if (map) {
+      if (map[s]) return map[s];
+      var m2 = s.slice(0, 1) + s.slice(-1);
+      if (map[m2]) return map[m2];
+      var m1 = s.slice(-1);
+      if (map[m1]) return map[m1];
+    }
+    // 只取首尾两段：用户画长一点、中间抖两下，不该判失败
     for (var i = 0; i < TABLE.length; i += 1) if (TABLE[i][0] === s) return TABLE[i][1];
     var two = s.slice(0, 1) + s.slice(-1);
     for (var k = 0; k < TABLE.length; k += 1) if (TABLE[k][0] === two) return TABLE[k][1];
@@ -211,6 +220,100 @@
       hide();
     }
   });
+
+  /* ---------------- 超级拖拽：拖链接开新标签，拖文字去搜 ---------------- */
+  /*
+   * 第一版用 mousedown + mousemove 自己算位移，实机不成立：
+   * Chrome 一旦认定要拖，就接管了指针，不再给页面 mousemove/mouseup，
+   * 于是「拖完松手」这一步永远等不到。改成顺着原生拖拽走：
+   * dragstart 记下来源，dragover 允许放下，drop 里取地址，dragend 收尾。
+   */
+  var dragSrc = null;
+
+  function dragOn() {
+    return window.__shuDragOn !== false;
+  }
+
+  function send(kind, value) {
+    if (typeof window.__shuDrag !== 'function') return;
+    try {
+      window.__shuDrag(JSON.stringify({ kind: kind, value: value }));
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function closestLink(el) {
+    var t = el;
+    while (t && t.nodeType === 1) {
+      if (t.tagName === 'A' && t.href) return t;
+      if (t === document.body) return null;
+      t = t.parentNode;
+    }
+    return null;
+  }
+
+  function editable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return !!(el.isContentEditable || (el.closest && el.closest('[contenteditable=""],[contenteditable="true"]')));
+  }
+
+  document.addEventListener(
+    'dragstart',
+    function (e) {
+      if (!dragOn()) return;
+      var a = closestLink(e.target);
+      var text = '';
+      try {
+        text = String((window.getSelection && window.getSelection().toString()) || '').trim();
+      } catch (err) {
+        text = '';
+      }
+      if (!a && !text) {
+        dragSrc = null;
+        return;
+      }
+      dragSrc = a ? { href: String(a.href || '') } : { text: text.slice(0, 300) };
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'dragover',
+    function (e) {
+      if (!dragSrc || !e.dataTransfer) return;
+      // 不拦这一下，Chrome 就不认这里是可放区域，drop 根本不会来
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'drop',
+    function (e) {
+      if (!dragSrc) return;
+      var d = dragSrc;
+      dragSrc = null;
+      // 拖进输入框是想粘贴，不是想搜索
+      if (editable(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (d.href) send('link', d.href);
+      else if (d.text) send('text', d.text);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'dragend',
+    function () {
+      dragSrc = null;
+    },
+    true,
+  );
 
   return 1;
 })();

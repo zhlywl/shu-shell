@@ -64,4 +64,12 @@ contextBridge.exposeInMainWorld('shu', {
   extRemove: (id) => ipcRenderer.invoke('ext:remove', id),
   extStore: (which) => ipcRenderer.invoke('ext:store', which),
   extReveal: (id) => ipcRenderer.invoke('ext:reveal', id),
+  onDrag: (cb) => ipcRenderer.on('shell:drag', (_e, payload) => cb(payload)),
+  onFound: (cb) => ipcRenderer.on('shell:found', (_e, payload) => cb(payload)),
+  shotSave: (png) => ipcRenderer.invoke('shot:save', { png }),
+  shotFull: (wcId) => ipcRenderer.invoke('shot:full', wcId),
+  bmImport: () => ipcRenderer.invoke('bm:import'),
+  bmExport: (list) => ipcRenderer.invoke('bm:export', list),
+  proxyApply: () => ipcRenderer.invoke('proxy:apply'),
+  bossApply: () => ipcRenderer.invoke('boss:apply'),
 });

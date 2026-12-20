@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>枢</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="chrome">
+      <div class="tabbar">
+        <div class="tabs" id="tabs"></div>
+        <button class="tab-new" id="tabNew" title="新标签页">+</button>
+      </div>
+
+      <div class="toolbar">
+        <button class="nav" id="btnBack" title="后退">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button class="nav" id="btnForward" title="前进">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
+        </button>
+        <button class="nav" id="btnReload" title="刷新">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.7-3.8" />
+            <path d="M13 2.5V5h-2.5" />
+          </svg>
+        </button>
+        <div class="addr">
+          <input id="addr" spellcheck="false" placeholder="输入网址，回车访问" />
+        </div>
+        <button class="primary" id="btnDetect">自动判定</button>
+        <button class="ghost" id="btnRules">规则库</button>
+        <button class="ghost" id="btnTools" title="工具箱">工具箱</button>
+        <button class="ghost" id="btnSettings" title="设置">设置</button>
+      </div>
+
+      <div class="bmbar" id="bmbar"></div>
+
+      <div class="ruler" id="ruler"></div>
+    </div>
+
+    <div class="notice" id="notice" hidden>
+      <span class="mark"></span>
+      <span id="noticeText"></span>
+      <span class="spacer"></span>
+      <button class="primary" id="noticeApply">切到该核</button>
+      <button class="ghost" id="noticeDismiss">留在此核</button>
+    </div>
+
+    <div class="viewport" id="viewport"></div>
+
+    <div class="findbar" id="findbar" hidden>
+      <input id="findInput" placeholder="在页面里查找" spellcheck="false" />
+      <span class="findcount" id="findCount">—</span>
+      <button class="ghost" id="findPrev" title="上一个（Shift+Enter）">上一个</button>
+      <button class="ghost" id="findNext" title="下一个（Enter）">下一个</button>
+      <label class="findopt"><input type="checkbox" id="findCase" /><span>区分大小写</span></label>
+      <button class="ghost" id="findClose" title="关闭（Esc）">关闭</button>
+    </div>
+
+    <div class="tabmenu" id="tabMenu" hidden></div>
+
+    <div class="dlbar" id="dlbar" hidden></div>
+
+    <div class="statusbar">
+      <span class="mode" id="statusMode">—</span>
+      <span id="statusEngine">—</span>
+      <span id="statusLoad">加载 —</span>
+      <span id="statusSnap">快照 —</span>
+      <span id="statusSource">来源 —</span>
+      <span class="spacer"></span>
+      <span class="hint">切剖面会重建页面，会话按剖面隔离</span>
+    </div>
+
+    <aside class="drawer" id="drawer" hidden>
+      <header>
+        <span>兼容规则库</span>
+        <button class="ghost" id="drawerClose">关闭</button>
+      </header>
+      <form class="add" id="addForm">
+        <input id="newDomain" placeholder="域名，如 etax.chinatax.gov.cn" spellcheck="false" />
+        <select id="newMode"></select>
+        <button class="primary" type="submit">添加</button>
+      </form>
+      <div class="rulelist" id="ruleList"></div>
+      <p class="tip">
+        规则优先于一切自动判定。访问命中规则的域名时直接使用指定剖面，不再探测。
+      </p>
+    </aside>
+
+    <aside class="drawer tools" id="tools" hidden>
+      <header>
+        <span>工具箱</span>
+        <button class="ghost" id="toolsClose">关闭</button>
+      </header>
+      <div class="setbody">
+        <section>
+          <h3>当前页面</h3>
+          <div class="toolgrid">
+            <button class="ghost" id="tlZoomOut">缩小</button>
+            <button class="ghost" id="tlZoomReset">100%</button>
+            <button class="ghost" id="tlZoomIn">放大</button>
+            <button class="ghost" id="tlDark">夜间</button>
+            <button class="ghost" id="tlNoImg">无图</button>
+            <button class="ghost" id="tlSource">源码</button>
+            <button class="ghost" id="tlDevtools">开发者工具</button>
+            <button class="ghost" id="tlFull">全屏</button>
+            <button class="ghost" id="tlShotView">截可视区</button>
+            <button class="ghost" id="tlShotFull">截整页</button>
+          </div>
+          <div class="statline"><span id="toolStat">缩放 100%</span></div>
+        </section>
+        <section>
+          <h3>扩展 <em>Chrome / Edge / Firefox</em></h3>
+          <div class="toolgrid extgrid">
+            <button class="ghost" id="extInstall">装扩展包</button>
+            <button class="ghost" id="extInstallDir">装解压目录</button>
+            <button class="ghost" id="extStoreChrome">Chrome 商店</button>
+            <button class="ghost" id="extStoreEdge">Edge 商店</button>
+            <button class="ghost" id="extStoreFirefox">Firefox 商店</button>
+          </div>
+          <div class="extlist" id="extList"></div>
+          <p class="tip">
+            .crx 是 Chrome 与 Edge 的同一格式，装进来直接跑；.xpi 是 Firefox 的包，装的时候会自动剥掉
+            Gecko 字段并注入 browser.* 的 Promise 垫片。纯 Firefox 专有能力（主题、侧边栏）不适用。
+          </p>
+        </section>
+        <section>
+          <h3>书签 <em>可与别家互导</em></h3>
+          <div class="toolgrid">
+            <button class="ghost" id="bmImport">导入 HTML</button>
+            <button class="ghost" id="bmExport">导出 HTML</button>
+          </div>
+          <div class="bmlist" id="bmList"></div>
+          <p class="tip">导入吃 Chrome / Edge / Firefox / 搜狗 / QQ / 360 导出的书签 HTML，全部同一格式。</p>
+        </section>
+        <section>
+          <h3>数据</h3>
+          <div class="toolgrid">
+            <button class="ghost" id="tlClearDoc">清空网页缓存</button>
+            <button class="ghost" id="tlResetAd">广告计数归零</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <aside class="drawer settings" id="settings" hidden>
+      <header>
+        <span>设置</span>
+        <button class="ghost" id="settingsClose">关闭</button>
+      </header>
+
+      <div class="setbody">
+        <section>
+          <h3>启动页 <em>可多个</em></h3>
+          <textarea id="setStartPages" rows="4" spellcheck="false"
+            placeholder="每行一个网址，启动时依次打开。留空则打开起始页"></textarea>
+          <div class="statline">
+            <span id="startHint">留空 = 只开起始页</span>
+            <button class="ghost" id="startSave">保存并下次生效</button>
+          </div>
+        </section>
+
+        <section>
+          <h3>外观 <em>Logo / 配色</em></h3>
+          <label class="row">
+            <span class="k">配色预设</span>
+            <select id="setPreset">
+              <option value="brass">黄铜（默认）</option>
+              <option value="ink">墨蓝</option>
+              <option value="moss">苔绿</option>
+              <option value="wine">酒红</option>
+              <option value="night">暗夜</option>
+            </select>
+          </label>
+          <label class="row">
+            <span class="k">Logo 文字</span>
+            <input id="setLogo" maxlength="4" placeholder="枢" />
+          </label>
+          <div class="row">
+            <span class="k">强调色</span>
+            <input id="setAccent" type="color" />
+            <span class="k">底色</span>
+            <input id="setBg" type="color" />
+            <span class="k">墨色</span>
+            <input id="setInk" type="color" />
+          </div>
+        </section>
+
+        <section>
+          <h3>下载</h3>
+          <label class="row check">
+            <input type="checkbox" id="setDownloads" />
+            <span>统一走内置下载（不再弹系统另存为）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setDlGuard" />
+            <span>清理「高速下载 / 下载器」按钮，原位给普通下载</span>
+          </label>
+          <label class="row"><span>保存到</span><input type="text" id="setDlDir" placeholder="留空 = 系统「下载」文件夹" /></label>
+          <div class="statline">
+            <button class="ghost" id="dlDirPick">选择文件夹</button>
+            <span id="dlHint">保存位置：系统「下载」文件夹</span>
+          </div>
+        </section>
+
+        <section>
+          <h3>广告拦截</h3>
+          <label class="row check">
+            <input type="checkbox" id="setAdblock" />
+            <span>拦广告与统计脚本（拦子资源，不拦主文档）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setCosmetic" />
+            <span>隐藏残留广告位（订阅里的元素隐藏规则，注入 CSS，不走脚本）</span>
+          </label>
+          <label class="row"><span>不拦这些域名</span><input type="text" id="setAdSkip" placeholder="每行或逗号分隔，例如 cdn.example.com" /></label>
+          <div class="statline">
+            <span id="adStat">已拦 —</span>
+            <button class="ghost" id="adReset2">归零</button>
+          </div>
+          <div class="hits" id="adHits"></div>
+          <label class="row"><span>试一条网址</span><input type="text" id="adProbeUrl" placeholder="https://example.com/a.js" /></label>
+          <div class="statline">
+            <button class="ghost" id="adProbe">测一下</button>
+            <span id="adProbeOut">粘一条地址，看它会不会被拦、因为哪条规则</span>
+          </div>
+          <div class="statline">
+            <button class="ghost" id="adHitsRefresh">刷新台账</button>
+            <button class="ghost" id="adHitsClear">清空台账</button>
+          </div>
+        </section>
+
+        <section>
+          <h3>规则订阅</h3>
+          <div class="subs" id="subsList"></div>
+          <div class="statline"><span id="subsTotal">—</span></div>
+          <div class="subadd">
+            <input id="subUrl" placeholder="粘贴 ABP 规则地址（txt）" spellcheck="false" />
+            <button class="ghost" id="subAdd">添加</button>
+            <button class="ghost" id="subUpdateAll">全部更新</button>
+          </div>
+          <div class="statline"><span class="dim">内置源：anti-AD · EasyList China · EasyPrivacy</span></div>
+        </section>
+
+        <section>
+          <h3>回访加速 <em>文档缓存</em></h3>
+          <label class="row check">
+            <input type="checkbox" id="setDocstore" />
+            <span>缓存主文档，回访不等网络</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setSubres" />
+            <span>连 CSS / JS / 字体一起缓存</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setImages" />
+            <span>连图片一起缓存（单张 ≤512KB）</span>
+          </label>
+          <label class="row">
+            <span class="k">默认有效期</span>
+            <select id="setTtl" class="ttlsel"></select>
+          </label>
+          <div class="subhead">按域名分级<span>优先于默认值，留空不写</span></div>
+          <form class="add" id="ttlForm">
+            <input id="ttlDomain" placeholder="域名，如 news.sina.com.cn" spellcheck="false" />
+            <select id="ttlMin" class="ttlsel"></select>
+            <button class="primary" type="submit">加</button>
+          </form>
+          <div class="rulelist" id="ttlList"></div>
+          <div class="statline">
+            <span id="docStat">—</span>
+            <button class="ghost" id="docClear">清空缓存</button>
+          </div>
+        </section>
+
+        <section>
+          <h3>首屏快照</h3>
+          <label class="row check">
+            <input type="checkbox" id="setSnap" />
+            <span>回访时先贴上次的画面</span>
+          </label>
+          <label class="row">
+            <span class="k">保留天数</span>
+            <select id="setSnapDays">
+              <option value="1">1 天</option>
+              <option value="3">3 天</option>
+              <option value="7">7 天</option>
+              <option value="14">14 天</option>
+              <option value="30">30 天</option>
+              <option value="90">90 天</option>
+            </select>
+          </label>
+        </section>
+
+        <section>
+          <h3>并发与保活</h3>
+          <label class="row">
+            <span class="k">同时加载</span>
+            <select id="setConc">
+              <option value="1">1 个（最省带宽）</option>
+              <option value="2">2 个</option>
+              <option value="3">3 个</option>
+              <option value="4">4 个</option>
+              <option value="5">5 个</option>
+              <option value="6">6 个（最快）</option>
+            </select>
+          </label>
+          <label class="row">
+            <span class="k">后台保留</span>
+            <select id="setWarm">
+              <option value="2">2 个</option>
+              <option value="4">4 个</option>
+              <option value="6">6 个</option>
+              <option value="8">8 个</option>
+              <option value="12">12 个</option>
+              <option value="16">16 个（切回最快）</option>
+            </select>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setPre" />
+            <span>地址栏预载（回车前先下）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setPreconnect" />
+            <span>地址栏预连接（只握手，不下内容：省掉 DNS 与 TLS 往返）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setHover" />
+            <span>悬停链接预载（鼠标停上就先下）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setGestures" />
+            <span>鼠标手势（按住右键画：←后退 →前进 ←→恢复 ↓→关标签）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setSuperDrag" />
+            <span>超级拖拽（拖链接在新标签打开、拖选中文字直接搜）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setFreeze" />
+            <span>后台标签冻结（停计时器与动画）</span>
+          </label>
+          <label class="row">
+            <span class="k">多久后冻结</span>
+            <select id="setFreezeSec">
+              <option value="5">5 秒</option>
+              <option value="10">10 秒</option>
+              <option value="20">20 秒</option>
+              <option value="30">30 秒</option>
+              <option value="60">1 分钟</option>
+            </select>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setMigrate" />
+            <span>切核时迁移本地登录态（Cookie + localStorage）</span>
+          </label>
+          <label class="row check">
+            <input type="checkbox" id="setDiscard" />
+            <span>超量标签丢弃（卸进程换内存）</span>
+          </label>
+          <label class="row">
+            <span class="k">最多保留</span>
+            <select id="setMaxLive">
+              <option value="4">4 个标签</option>
+              <option value="6">6 个标签</option>
+              <option value="8">8 个标签</option>
+              <option value="10">10 个标签</option>
+              <option value="14">14 个标签</option>
+              <option value="20">20 个标签</option>
+            </select>
+          </label>
+          <div class="statline"><span id="memStat">内存 —</span><button class="ghost" id="memReload">刷新读数</button></div>
+        </section>
+
+        <section>
+          <h3>手势映射 <em>自定义</em></h3>
+          <div class="gestrows" id="gestRows"></div>
+          <div class="statline">
+            <button class="ghost" id="gestAdd">再加一条</button>
+            <button class="primary" id="gestSave">保存手势</button>
+            <span id="gestHint">画法写法：l 左 / r 右 / u 上 / d 下，两段叠写，如 lr</span>
+          </div>
+        </section>
+
+        <section>
+          <h3>网络与系统</h3>
+          <label class="row">
+            <span class="k">代理</span>
+            <select id="setProxyMode">
+              <option value="system">跟随系统</option>
+              <option value="direct">直连（不走代理）</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <label class="row"><span>规则</span><input type="text" id="setProxyRules" placeholder="socks5://127.0.0.1:1080 或 http=127.0.0.1:7890" /></label>
+          <div class="statline">
+            <button class="ghost" id="proxyApplyBtn">应用代理</button>
+            <span id="proxyHint">改了规则要点一下，下一次导航生效</span>
+          </div>
+          <label class="row"><span class="k">老板键</span><input type="text" id="setBossKey" placeholder="Alt+`" /></label>
+          <div class="statline">
+            <button class="ghost" id="bossApplyBtn">注册</button>
+            <span id="bossHint">再按一次收起 / 弹出窗口</span>
+          </div>
+        </section>
+
+        <section>
+          <h3>判定</h3>
+          <label class="row check">
+            <input type="checkbox" id="setAuto" />
+            <span>新站自动判定并学习</span>
+          </label>
+          <p class="tip">关掉后只用规则库：判定耗时 0，但未收录的站点不会自动挑核。</p>
+        </section>
+      </div>
+    </aside>
+
+    <script src="app.js"></script>
+  </body>
+</html>

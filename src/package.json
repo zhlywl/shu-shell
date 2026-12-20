@@ -1,0 +1,16 @@
+{
+  "name": "shu-shell",
+  "version": "1.8.0",
+  "private": true,
+  "description": "枢：多剖面浏览器壳（Electron MVP）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "xvfb-run -a electron scripts/smoke.js --no-sandbox",
+    "slow": "node test/slow.js",
+    "ttl-check": "node test/ttl-check.js"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1"
+  }
+}
