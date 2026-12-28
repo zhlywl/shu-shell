@@ -1,0 +1,48 @@
+name: Upload Rust 2.0.0 Binaries to Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/upload-rust-binaries.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify uploaded binaries
+        run: |
+          mkdir -p dist
+          curl -fsSL "https://aka.doubaocdn.com/s/j5rdY2ohmZ" -o "dist/枢浏览器-2.0.0-rust-win-x64-便携版.zip"
+          curl -fsSL "https://aka.doubaocdn.com/s/ZTUZngbxVU" -o "dist/枢浏览器-2.0.0-rust-win-x64-安装包.exe"
+          cd dist
+          echo "bbbf480a001a96b8adac1960e151441ca96aa41654695f99958efb5197e820d2  枢浏览器-2.0.0-rust-win-x64-便携版.zip" > SHA256SUMS.txt
+          echo "3b9f9d2c61790a68b8d8a0768b1ebacd7513f7ca597c6986ebaf5b7e1d64837f  枢浏览器-2.0.0-rust-win-x64-安装包.exe" >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          python3 -c "import zipfile; assert zipfile.ZipFile('枢浏览器-2.0.0-rust-win-x64-便携版.zip').testzip() is None"
+          test "$(head -c 2 '枢浏览器-2.0.0-rust-win-x64-安装包.exe')" = "MZ"
+          ls -lh
+      - name: Publish GitHub Release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rust-v2.0.0
+          target_commitish: ${{ github.sha }}
+          name: 枢浏览器 2.0.0 Rust 原生版（Windows x64 便携版 + 安装包）
+          body: |
+            本 Release 包含枢浏览器 2.0.0（Rust 原生版）Windows x64 两个安装文件（含报错页本地内置公益提醒替换版本）：
+
+            - `枢浏览器-2.0.0-rust-win-x64-便携版.zip`：免安装便携版，解压后直接运行 `枢浏览器.exe`。
+            - `枢浏览器-2.0.0-rust-win-x64-安装包.exe`：安装包版本。
+            - `SHA256SUMS.txt`：上述两个文件的 SHA256 校验值。
+
+            运行环境：Windows 10/11 x64，需系统装有 Microsoft Edge WebView2 运行时。
+          files: |
+            dist/枢浏览器-2.0.0-rust-win-x64-便携版.zip
+            dist/枢浏览器-2.0.0-rust-win-x64-安装包.exe
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
