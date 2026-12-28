@@ -1,0 +1,6 @@
+/target/
+/target-debug/
+/release-out/
+/user_data/
+/.cargo/
+*.obj
