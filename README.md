@@ -1,5 +1,10 @@
 # 枢浏览器 / shu-shell
 
+> **🦀 Rust 原生重构版 2.0.0 已上架（推荐）**：全新代码位于 [`shu-rs/`](./shu-rs) 子目录（Rust Win32 + WebView2，无 Electron 打包壳，便携 zip 不到 1 MB），本地全量自检 24/24 通过。
+> - 直接下载 Windows x64 便携版：Release [`rust-v2.0.0`](https://github.com/zhlywl/shu-shell/releases/tag/rust-v2.0.0)（`shu-browser-2.0.0-rust-win-x64-portable.zip`，解压即用）。
+> - 本地编译、四核说明、全量自检与 WorkBuddy 交接文档见 [`shu-rs/README.md`](./shu-rs/README.md)、[`shu-rs/HANDOFF.md`](./shu-rs/HANDOFF.md) 与 [`shu-rs/docs/自检报告-2.0.0.md`](./shu-rs/docs/自检报告-2.0.0.md)。
+> - 以下为原 Electron 版（1.x）工程说明，源码保留在仓库根目录。
+
 一个 Windows 桌面上跑的**多剖面浏览器壳**。参考手机端 Via 的思路：不把内核打进安装包，而是复用系统已有的渲染引擎，在壳这一层做模式切换、判定、缓存与加速。
 
 > 这不是又一个 Chromium 分支。它是跑在 Electron 之上的浏览器外壳，所有"快"都来自壳这一层的调度方式，而不是改内核。
@@ -162,7 +167,7 @@ node test/v11-check.js 9333 28124    # 剖面按钮/外观
 node test/v12-check.js 9333 28124    # 收藏栏/下载条/下载保护
 node test/subs-check.js 9333 28124   # 订阅
 node test/hits-check.js 9333 28124   # 拦截台账
-node test/cos-check.js 9333          # 元素隐藏/媒体放行
+node test/cos-check.js 9333 28124    # 元素隐藏/媒体放行
 node test/cond-check.js 9333         # 304 增量更新
 node test/exc-check.js 9333          # ABP 例外
 node test/pre-check.js 9333          # 预连接
