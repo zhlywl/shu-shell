@@ -34,32 +34,28 @@
   </div>
 
   <div class="err-two-col">
-    <!-- 左栏：公益说明块（用户指定移到左边） -->
+    <!-- 左栏：公益提醒（本地内置 4 组实用内容，离线直接完整显示，不依赖任何外部接口） -->
     <div class="ecard charity-left" id="charityLeftCard">
-      <h3>公益 · 如果身边有走失的孩子</h3>
-      <div style="font-weight:700;font-size:13.5px;margin-top:8px;">孩子走失的每一分钟都关键，下面这些是立刻能用的。</div>
-      <ul>
-        <li><b>马上打 110 报警</b>，儿童失踪不需要等 24 小时，随时可以报案。</li>
-        <li>就近到公安机关<b>免费采血入库</b>（全国打拐 DNA 数据库），父母双方都采，比对不上也能留档。</li>
-        <li>公安部「团圆」系统（儿童失踪信息紧急发布平台）会把信息推送到走失地周边，可在支付宝、微博等平台的相关入口查看。</li>
-        <li>「宝贝回家」寻子网（baobeihuijia.com）有志愿者协助比对与扩散，可先登记再等联系。</li>
-        <li>看到疑似走失儿童：<b>先拍照、原地报警</b>，不要强行带走，也不要只发朋友圈等转发。</li>
-      </ul>
-      <div style="font-size:11.5px;opacity:.65;">以上为公开的救助渠道，本站不收集任何信息。</div>
+      <h3 id="welfareTitle">公益 · 防电信网络诈骗提醒</h3>
+      <div id="welfareBody" style="font-size:13px;line-height:1.78;"></div>
+      <div class="btn-row" style="margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="small-btn primary" id="btnNextWelfare">换一组公益提示</button>
+        <span id="welfareIdx" style="font-size:12px;opacity:.68;">第 1 / 4 组</span>
+        <button class="small-btn" id="btnPiyaoOfficial">中国互联网联合辟谣平台</button>
+      </div>
+      <div style="font-size:11.5px;opacity:.62;margin-top:8px;">公益内容由浏览器本地内置，断网也会完整显示，不依赖第三方数据接口。</div>
     </div>
 
-    <!-- 右栏：就近走失信息面板 -->
+    <!-- 右栏：附近信息（同步到 IP 归属地才显示；同步不到自动整块移除） -->
     <div class="ecard nearby-right" id="nearbyRightCard">
-      <h3>就近的走失信息（按当前 IP 归属地）</h3>
-      <div class="nearby-sub" id="nearbyStatus">正在识别 IP 所在地并拉取就近公开信息…</div>
+      <h3>附近信息</h3>
+      <div class="nearby-sub" id="nearbyStatus">正在识别 IP 归属地…</div>
       <div class="feed-list" id="feedList"></div>
       <div class="btn-row" style="margin-top:8px;">
-        <button class="small-btn primary" data-official="https://tongyuan.mps.gov.cn/" id="btnTuanyuanOfficial">公安部「团圆」平台入口</button>
-        <button class="small-btn primary" data-official="https://www.baobeihuijia.com/" id="btnBbhj">打开宝贝回家官网</button>
-        <button class="small-btn" id="btnRefreshNearby">刷新就近信息</button>
+        <button class="small-btn" id="btnRefreshNearby">刷新归属地信息</button>
       </div>
       <div style="font-size:11px;opacity:.62;margin-top:8px;line-height:1.55;">
-        说明：公安部团圆系统与宝贝回家均无免密公开 API，且官网带 Cloudflare 人机验证，后台直接抓取会被拦截（实测 HTTP 521）。点击上方按钮可在本浏览器标签中直接打开官方页面（真实浏览器内核可通过人机验证后查看官方实时走失信息）；下方信息仅在配置授权数据源时按城市精确展示，绝不编造走失儿童信息。
+        说明：本板块仅展示当前 IP 归属地与可选的自定义信息源内容；若归属地同步失败、超时或城市为空，本板块会自动整块隐藏，左侧公益提醒不受影响。
       </div>
     </div>
   </div>
@@ -109,6 +105,58 @@
     }
   };
 
+  var WELFARE_TOPICS = [
+    {
+      title: '公益 · 防电信网络诈骗提醒',
+      html: '<ul style="margin:8px 0 6px;padding-left:20px;">'
+        + '<li>牢记「三不一多」：<b>未知链接不点击、陌生来电不轻信、个人信息不透露、转账汇款多核实</b>。</li>'
+        + '<li>自称客服要「退款理赔」、要求下载屏幕共享软件或点陌生链接填银行卡密码的，都是诈骗。</li>'
+        + '<li>「刷单返利」「关注点赞兼职」先用小额返利取信，再以「连单任务」骗大额转账。</li>'
+        + '<li>凡要求把钱转入「安全账户」配合「资金审查」的，<b>100% 是诈骗</b>——公检法从不设安全账户。</li>'
+        + '<li>紧急求助：报警 <b>110</b> ｜全国反诈预警专线 <b>96110</b>（来电务必接听）｜诈骗电话与垃圾短信举报 <b>12321</b>。</li>'
+        + '</ul>'
+    },
+    {
+      title: '公益 · 安全上网与钓鱼链接防范',
+      html: '<ul style="margin:8px 0 6px;padding-left:20px;">'
+        + '<li>登录网银、政务平台前核对域名拼写，警惕用数字「0」冒充字母「o」或短链接跳转的仿冒网站。</li>'
+        + '<li>浏览器提示「证书错误 / 连接不是私密连接」时，不要在陌生公共网络下强行继续并输入账号密码。</li>'
+        + '<li>软件请到官网或正规应用商店下载，避开「高速下载 / 一键安装」的第三方捆绑下载器。</li>'
+        + '<li>公共场所免费 Wi-Fi 下尽量不进行网银转账与支付；陌生邮件里的 .exe / .bat 附件不要运行。</li>'
+        + '<li>核实网络谣言与伪科普，可访问中国互联网联合辟谣平台（piyao.org.cn）。</li>'
+        + '</ul>'
+    },
+    {
+      title: '公益 · 个人信息与密码保护',
+      html: '<ul style="margin:8px 0 6px;padding-left:20px;">'
+        + '<li>重要账号（邮箱、网银、主社交号）开启两步验证；短信验证码等同于密码，<b>任何人都不要告诉</b>。</li>'
+        + '<li>不同平台使用不同密码，避免「一处泄露、处处撞库」导致连环被盗。</li>'
+        + '<li>身份证、证件照网上提交时加水印写明「仅用于 XX 用途 + 日期」，快递面单丢弃前涂掉姓名电话。</li>'
+        + '<li>在网吧或公用电脑登录后务必退出账号，并按 <b>Ctrl+Shift+Delete</b> 清理浏览数据。</li>'
+        + '<li>违法和不良信息举报：<b>12377</b>；垃圾短信与骚扰诈骗电话举报：<b>12321</b>。</li>'
+        + '</ul>'
+    },
+    {
+      title: '公益 · 应急求助与急救常识',
+      html: '<ul style="margin:8px 0 6px;padding-left:20px;">'
+        + '<li>常用电话：报警 <b>110</b> · 火警 <b>119</b> · 医疗急救 <b>120</b> · 交通事故 <b>122</b> · 水上遇险搜救 <b>12395</b>。</li>'
+        + '<li>发现有人突然倒地且无正常呼吸：立即呼救拨 120、叫人取附近 AED，并在调度员指导下马上胸外按压（两乳头连线中点，频率约 100–120 次/分，深度 5–6 厘米）。</li>'
+        + '<li>闻到燃气泄漏气味：轻开门窗通风、撤到室外再打电话，<b>切勿开关电灯电器或使用明火</b>。</li>'
+        + '<li>被困电梯时按警铃或对讲联系救援，耐心等待专业营救，切勿强行扒开轿厢门自行跳出。</li>'
+        + '</ul>'
+    }
+  ];
+  var welfareIdxNow = 0;
+  function renderWelfare(i){
+    welfareIdxNow = ((i % WELFARE_TOPICS.length) + WELFARE_TOPICS.length) % WELFARE_TOPICS.length;
+    var t = WELFARE_TOPICS[welfareIdxNow];
+    document.getElementById('welfareTitle').textContent = t.title;
+    document.getElementById('welfareBody').innerHTML = t.html;
+    document.getElementById('welfareIdx').textContent = '第 ' + (welfareIdxNow + 1) + ' / ' + WELFARE_TOPICS.length + ' 组';
+  }
+  // 首屏立即渲染第 1 组公益内容：不依赖网络、不等待任何回调
+  renderWelfare(0);
+
   function applyNearbyVisibility(hasNearby){
     var r = document.getElementById('nearbyRightCard');
     var wrap = document.querySelector('.err-two-col');
@@ -147,13 +195,13 @@
     if (!items.length) {
       var d = document.createElement('div');
       d.className = 'feed-item';
-      d.textContent = '已同步到所在地区；暂未接入该地区授权的走失信息实时源，可点下方按钮在浏览器里直接查看官方最新名单。';
+      d.textContent = '已同步到当前地区（' + (region ? region + ' · ' : '') + city + '），当前未配置附加信息源。可直接使用左侧本地公益提醒。';
       list.appendChild(d);
     } else {
       items.forEach(function(it){
         var d = document.createElement('div');
         d.className = 'feed-item';
-        d.innerHTML = '<b>' + esc(it.name || '走失信息') + '</b> · ' + esc(it.city || '') + '<br>' + esc(it.info || it.detail || '') + (it.date ? '<br><small>时间：' + esc(it.date) + '</small>' : '');
+        d.innerHTML = '<b>' + esc(it.name || '附近信息') + '</b> · ' + esc(it.city || '') + '<br>' + esc(it.info || it.detail || '') + (it.date ? '<br><small>时间：' + esc(it.date) + '</small>' : '');
         list.appendChild(d);
       });
     }
@@ -174,14 +222,14 @@
   document.getElementById('btnCompat').onclick = function(){
     chrome.webview.postMessage({channel:'shuPage', cmd:'switchCore', core:'compat'});
   };
-  document.getElementById('btnBbhj').onclick = function(){
-    chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:'https://www.baobeihuijia.com/'});
+  document.getElementById('btnNextWelfare').onclick = function(){
+    renderWelfare(welfareIdxNow + 1);
+  };
+  document.getElementById('btnPiyaoOfficial').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:'https://www.piyao.org.cn/'});
   };
   document.getElementById('btnRefreshNearby').onclick = function(){
     chrome.webview.postMessage({channel:'shuPage', cmd:'charityNearby'});
-  };
-  document.getElementById('btnTuanyuanOfficial').onclick = function(){
-    chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:'https://tongyuan.mps.gov.cn/'});
   };
 
   window.__shuThemeUpdate = function(preset, night){
