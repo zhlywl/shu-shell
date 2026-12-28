@@ -978,21 +978,37 @@ async fn run_all_async(app: Shared) {
                 got_err, got_http_ok, st.3, url_kept, sbar["disp"], sbar["txt"], ep["reason"], landed, err_cleared));
     }
 
-    // ---- 15. 报错页公益说明与「附近信息缺失即移除板块」 ----
+    // ---- 15. 报错页内置公益提醒（离线必显、无走失儿童残留）与「附近信息缺失即移除板块」 ----
     {
         let t0 = Instant::now();
         navigate_tab(app, read_app(app, |b| b.active_tab), "http://127.0.0.1:1/nosuch");
-        let err_ok = wait_until_a(15000, || read_app(app, |b| b.active_tab_ref().map(|t| !t.error_reason.is_empty()).unwrap_or(false))).await;
-        wait_until_a(8000, || false && true).await; // 让错误页导航完成事件推进
+        let err_ok = wait_until_a(10000, || read_app(app, |b| b.active_tab_ref().map(|t| !t.error_reason.is_empty()).unwrap_or(false))).await;
         let loaded_err = wait_until_a(12000, || read_app(app, |b| b.active_tab_ref().and_then(|t| t.wv.as_ref()).map(wv_source).unwrap_or_default()).contains("error.html")).await;
         sleep_a(800).await;
 
+        // 首屏本地公益块立即有内容；点「换一组公益提示」能轮换 4 组不同内容，且全页无走失儿童相关字样
+        let welfare_cycle = tab_val(app, r#"(function(){
+          if(!window.__shuCharityResult || !document.getElementById('btnNextWelfare')) return JSON.stringify({err:true});
+          var titles = [];
+          for(var i=0;i<4;i++){
+            titles.push(document.getElementById('welfareTitle').textContent + '|' + document.getElementById('welfareBody').innerText.slice(0,18));
+            if(i<3) document.getElementById('btnNextWelfare').click();
+          }
+          var l=document.getElementById('charityLeftCard'), b=document.getElementById('welfareBody'), txt=document.body.innerText;
+          return JSON.stringify({
+            uniq:new Set(titles).size,
+            visible:getComputedStyle(l).display!=='none' && l.getBoundingClientRect().height>80,
+            len:b.innerText.length,
+            idx:document.getElementById('welfareIdx').textContent,
+            noLost:txt.indexOf('走失')<0 && txt.indexOf('宝贝回家')<0 && txt.indexOf('团圆')<0
+          });
+        })()"#).await;
+
         // 分支 A：无法同步附近信息（geoFailed=true）→ 右侧附近信息板块必须隐藏，左侧公益块居中
         let fail_res = tab_val(app, r#"(function(){
-          if(!window.__shuCharityResult) return JSON.stringify({err:true});
           window.__shuCharityResult({geoFailed:true, ip:{ok:false}, city:'', items:[]});
           var r=document.getElementById('nearbyRightCard'), w=document.querySelector('.err-two-col'), l=document.getElementById('charityLeftCard');
-          return JSON.stringify({nearbyDisp:getComputedStyle(r).display, wrapDisp:getComputedStyle(w).display, charW:l.getBoundingClientRect().width, visible:!l.hidden && l.getBoundingClientRect().height>50});
+          return JSON.stringify({nearbyDisp:getComputedStyle(r).display, wrapDisp:getComputedStyle(w).display, charW:l.getBoundingClientRect().width, visible:!l.hidden && l.getBoundingClientRect().height>50, welfareLen:document.getElementById('welfareBody').innerText.length});
         })()"#).await;
         // 分支 A2：返回成功但城市为空 → 同样移除
         let fail_empty_city = tab_val(app, r#"(function(){
@@ -1001,35 +1017,43 @@ async fn run_all_async(app: Shared) {
         })()"#).await;
         grab(app, &c.out_dir, "12b-报错页无附近信息自动隐藏板块.bmp");
 
-        // 分支 B：成功同步到归属地 → 恢复左右两栏布局（左公益、右就近信息）
+        // 分支 B：成功同步到归属地 → 恢复左右两栏布局（左公益提醒、右附近信息）
         let ok_res = tab_val(app, r#"(function(){
           window.__shuCharityResult({geoFailed:false, ip:{ok:true, city:'定西', region:'甘肃'}, city:'定西', items:[]});
           var l=document.getElementById('charityLeftCard'), r=document.getElementById('nearbyRightCard');
           var lr=l.getBoundingClientRect(), rr=r.getBoundingClientRect(), txt=document.body.innerText;
-          return JSON.stringify({isErr:location.href.indexOf('error.html')>=0, reason:document.getElementById('errReason').textContent, lLeft:lr.left, rLeft:rr.left, nearbyDisp:getComputedStyle(r).display, nearby:document.getElementById('nearbyStatus').textContent, feedLen:document.getElementById('feedList').innerText.length, badFooter:txt.indexOf('打不开的页面也把话说明白')>=0});
+          return JSON.stringify({isErr:location.href.indexOf('error.html')>=0, reason:document.getElementById('errReason').textContent, lLeft:lr.left, rLeft:rr.left, nearbyDisp:getComputedStyle(r).display, nearby:document.getElementById('nearbyStatus').textContent, feedLen:document.getElementById('feedList').innerText.length, welfareLen:document.getElementById('welfareBody').innerText.length, noLost:txt.indexOf('走失')<0 && txt.indexOf('宝贝回家')<0 && txt.indexOf('团圆')<0, badFooter:txt.indexOf('打不开的页面也把话说明白')>=0});
         })()"#).await;
         grab(app, &c.out_dir, "12-彻底打不开公益说明页左右布局.bmp");
 
         let pass = err_ok && loaded_err
+            && welfare_cycle["uniq"].as_u64() == Some(4)
+            && welfare_cycle["visible"].as_bool().unwrap_or(false)
+            && welfare_cycle["len"].as_u64().unwrap_or(0) > 100
+            && welfare_cycle["noLost"].as_bool().unwrap_or(false)
             && fail_res["nearbyDisp"].as_str() == Some("none")
             && fail_res["wrapDisp"].as_str() == Some("block")
             && fail_res["charW"].as_f64().unwrap_or(0.0) > 400.0
-            && fail_res["visible"].as_bool() == Some(true)
+            && fail_res["visible"].as_bool().unwrap_or(false)
+            && fail_res["welfareLen"].as_u64().unwrap_or(0) > 50
             && fail_empty_city.as_str() == Some("none")
             && ok_res["isErr"].as_bool().unwrap_or(false)
-            && ok_res["reason"].as_str().unwrap_or("").len() > 5
+            && ok_res["reason"].as_str().unwrap_or("").chars().count() > 5
             && ok_res["nearbyDisp"].as_str() != Some("none")
-            && ok_res["lLeft"].as_f64().unwrap_or(999.0) < ok_res["rLeft"].as_f64().unwrap_or(0.0)
-            && ok_res["nearby"].as_str().unwrap_or("").len() > 2
+            && ok_res["lLeft"].as_f64().unwrap_or(0.0) < ok_res["rLeft"].as_f64().unwrap_or(999999.0)
+            && ok_res["nearby"].as_str().unwrap_or("").contains("定西")
             && ok_res["feedLen"].as_u64().unwrap_or(0) > 10
+            && ok_res["welfareLen"].as_u64().unwrap_or(0) > 50
+            && ok_res["noLost"].as_bool().unwrap_or(false)
             && !ok_res["badFooter"].as_bool().unwrap_or(true);
 
-        c.rec(app, "报错页公益说明与附近信息按需显示（同步不到附近信息时移除板块）",
-            "访问未监听端口进入 error.html；模拟归属地失败/空城市回调检查右侧附近信息板块 display:none 且左侧公益块居中；再模拟成功回调检查恢复左右两栏。",
-            "同步失败或城市为空时附近信息板块完全隐藏、公益说明宽 >400px 可见；同步成功时左栏在右栏左侧、两块均显示、无指定页脚句。",
-            t0, pass, format!("进入报错页={}，加载完成={}；同步失败(nearbyDisp={}，容器disp={}，公益宽={}，仍可见={})，空城市disp={}；同步成功(nearbyDisp={}，lLeft={} < rLeft={}，归属地='{}'，无违规页脚={})（截图12、12b）",
-                err_ok, loaded_err, fail_res["nearbyDisp"], fail_res["wrapDisp"], fail_res["charW"], fail_res["visible"], fail_empty_city.as_str().unwrap_or(""),
-                ok_res["nearbyDisp"], ok_res["lLeft"], ok_res["rLeft"], ok_res["nearby"], ok_res["badFooter"]));
+        c.rec(app, "报错页本地内置公益提醒（可轮换）与附近信息按需显示（走失内容已去除）",
+            "进入报错页后直接读本地公益块并连点 3 次「换一组公益提示」验证 4 组内容互不相同；再分别模拟归属地失败/空城市/成功回调检查右侧附近信息显隐与布局；全页检索走失/团圆/宝贝回家字样应为 0。",
+            "首屏公益块无需网络即完整显示（>100字）且轮换出 4 组不同内容；同步失败或城市为空时附近信息板块 display:none、公益说明宽 >400px 可见；同步成功时左栏在右栏左侧、两块均显示；页面不含走失儿童残留文案及指定页脚句。",
+            t0, pass, format!("进入报错页={}，加载完成={}；内置公益轮换(不同组数={}，首屏可见={}，正文字数={}，组别='{}'，无走失字样={})；同步失败(nearbyDisp={}，容器disp={}，公益宽={}，仍可见={}，公益字数={})，空城市disp={}；同步成功(nearbyDisp={}，lLeft={} < rLeft={}，归属地='{}'，公益字数={}，无走失字样={}，无违规页脚={})（截图12、12b）",
+                err_ok, loaded_err, welfare_cycle["uniq"], welfare_cycle["visible"], welfare_cycle["len"], welfare_cycle["idx"], welfare_cycle["noLost"],
+                fail_res["nearbyDisp"], fail_res["wrapDisp"], fail_res["charW"], fail_res["visible"], fail_res["welfareLen"], fail_empty_city.as_str().unwrap_or(""),
+                ok_res["nearbyDisp"], ok_res["lLeft"], ok_res["rLeft"], ok_res["nearby"], ok_res["welfareLen"], ok_res["noLost"], ok_res["badFooter"]));
     }
 
     // ---- 16. 网络安全与站点体检 ----
@@ -1438,4 +1462,3 @@ async fn run_all_async(app: Shared) {
     crate::win32ui::remove_tray(app);
     std::process::exit(if f == 0 { 0 } else { 2 });
 }
-
