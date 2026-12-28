@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN" data-ui="ink" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>枢浏览器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="appShell">
+  <!-- 合并窗口栏 + 标签栏 -->
+  <div id="topbar">
+    <div class="brand-badge" id="brandBadge" title="名称、图标、外观自定义（点击打开外观与图标设置）">
+      <span id="brandIconDot">枢</span><span id="brandName">枢浏览器</span>
+    </div>
+    <div id="tabsBar"></div>
+    <button class="tab-new-btn" id="btnNewTab" title="新建标签页 Ctrl+T（Ctrl+Shift+N 无痕）">+</button>
+    <div id="dragSpace" title="拖动移动窗口；双击最大化/还原"></div>
+    <div class="win-ctrls">
+      <button class="winbtn" id="btnWinMin" title="最小化">—</button>
+      <button class="winbtn" id="btnWinMax" title="最大化/还原">□</button>
+      <button class="winbtn close" id="btnWinClose" title="关闭窗口（默认彻底退出，不残留后台进程）">✕</button>
+    </div>
+  </div>
+
+  <!-- 地址栏与内核切换 -->
+  <div id="navbar">
+    <button class="nav-btn" id="navBack" title="后退 Alt+←">←</button>
+    <button class="nav-btn" id="navFwd" title="前进 Alt+→">→</button>
+    <button class="nav-btn" id="navReload" title="刷新 F5 / Ctrl+R">⟳</button>
+    <button class="nav-btn" id="navHome" title="回起始页 Alt+Home">⌂</button>
+    <div class="core-group" id="coreGroup" title="四个浏览内核身份：网页提示「用谷歌浏览器/Chrome 打开」请选极速核（无自动判定按钮，手动直达）">
+      <button class="core-btn active" data-core="speed" title="极速核 SPEED · CHROME：标准 Chrome 身份。网页提示用谷歌浏览器/Chrome 打开就用这个核">极速核</button>
+      <button class="core-btn" data-core="compat" title="兼容核 COMPAT · IE11：网银、政务、税务、社保等只认 IE 的老系统（独立 Cookie）">兼容核</button>
+      <button class="core-btn" data-core="legacy" title="老标准核 LEGACY · IE8：十年以上老站、县乡老查询系统（独立 Cookie）">老标准核</button>
+      <button class="core-btn" data-core="read" title="阅读核 READ：正文提取、去广告浮层，UA 与极速核一致">阅读核</button>
+    </div>
+    <div class="omni-wrap">
+      <span id="omniLock">🔒</span>
+      <input id="omniInput" type="text" autocomplete="off" spellcheck="false" placeholder="输入网址或搜索关键词，回车打开">
+      <button class="icon-inline" id="btnStar" title="收藏本页 Ctrl+D">☆</button>
+    </div>
+    <button class="nav-btn" id="btnShot" title="截图：自定义框选 / 长截图（自选结束位置）/ 可视区">📷</button>
+    <button class="nav-btn" id="btnClearCache" title="一键清除网页缓存（不退出网站登录）">🧹 清缓存</button>
+    <button class="dl-btn" id="btnDownloads" title="下载列表 Ctrl+J">⬇ 下载<span class="badge" id="dlBadge">0</span></button>
+    <button class="nav-btn" id="btnSniff" title="资源嗅探面板：当前标签检测到的视频/音频/文件">嗅探<span class="badge" id="sniffBadge">0</span></button>
+    <button class="nav-btn" id="btnNight" title="白天 / 夜间模式切换（只有它改网页底色与字色反色）">🌙</button>
+    <button class="nav-btn" id="btnDev" title="开发者面板：在原网页下方展开">DEV</button>
+    <button class="nav-btn" id="btnMenu" title="主菜单（设置、规则库、工具箱、快捷键、插件）" style="font-size:19px;padding:0 8px;">⋮</button>
+  </div>
+
+  <div id="bookmarksBar"></div>
+
+  <div id="httpBar">
+    <span>⚠</span><span id="httpBarText"></span>
+    <button id="btnUseHttp">改用 http 打开</button>
+    <button id="btnHttpDismiss">不用了</button>
+  </div>
+
+  <div id="findBar">
+    <input id="findInput" placeholder="在当前页面查找…">
+    <span id="findHint" style="font-size:11px;color:var(--muted);">Enter 下一个 · Shift+Enter 上一个</span>
+    <button class="small-btn" id="findPrev">↑</button>
+    <button class="small-btn" id="findNext">↓</button>
+    <button class="small-btn" id="findClose">✕</button>
+  </div>
+
+  <div id="workspace">
+    <div id="viewAnchor"></div>
+    <aside id="dockPanel">
+      <div class="dock-head"><span id="dockTitle">下载列表</span><button class="small-btn" id="btnCloseDock">收起 ✕</button></div>
+      <div class="dock-body" id="dockBody"></div>
+    </aside>
+  </div>
+
+  <div id="devPanel">
+    <div class="dev-head">
+      <span>开发者面板（原网页保留在上方）</span>
+      <button class="small-btn" id="btnDevRefresh">刷新页面信息</button>
+      <button class="small-btn" id="btnOpenF12">完整开发者工具 (F12)</button>
+      <span style="flex:1"></span>
+      <button class="small-btn" id="btnCloseDev">关闭 ✕</button>
+    </div>
+    <div class="dev-body">
+      <div id="devMeta">读取中…</div>
+      <div class="dev-right">
+        <div style="display:flex;gap:6px;">
+          <input id="evalInput" placeholder="在当前网页执行 JS 表达式，如 document.title">
+          <button class="small-btn primary" id="btnEvalRun">运行</button>
+        </div>
+        <div id="evalOut">结果会显示在这里（ExecuteScript 真实返回值）</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="statusBar">
+    <span id="stLeft">提示用谷歌浏览器打开 → 极速核</span>
+    <span id="stToast"></span>
+    <span id="stRight">缩放 100%</span>
+  </div>
+</div>
+
+<!-- 设置覆盖层 -->
+<div id="settingsOverlay">
+  <div class="set-sidebar">
+    <div class="set-brand">
+      <div id="setBrandLogo" style="width:34px;height:34px;border-radius:8px;background:var(--brass);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;">枢</div>
+      <div><b id="setBrandName">枢浏览器</b><small>设置 · 2.0.0 Rust 原生版</small></div>
+    </div>
+    <button class="set-nav-btn active" data-cat="general">⚙ 常规与启动</button>
+    <button class="set-nav-btn" data-cat="appearance">🎨 外观与主题</button>
+    <button class="set-nav-btn" data-cat="brand">🏷 名称与图标</button>
+    <button class="set-nav-btn" data-cat="tabs">📑 标签与窗口</button>
+    <button class="set-nav-btn" data-cat="bookmarks">⭐ 书签管理</button>
+    <button class="set-nav-btn" data-cat="privacy">🛡 隐私与安全防护</button>
+    <button class="set-nav-btn" data-cat="adblock">🚫 广告拦截与规则库</button>
+    <button class="set-nav-btn" data-cat="download">⬇ 下载与资源嗅探</button>
+    <button class="set-nav-btn" data-cat="extensions">🧩 插件与扩展</button>
+    <button class="set-nav-btn" data-cat="toolbox">🧰 工具箱</button>
+    <button class="set-nav-btn" data-cat="about">ℹ 关于与快捷键</button>
+  </div>
+  <div class="set-main">
+    <div class="set-topbar">
+      <h2 id="setTitle">常规与启动</h2>
+      <button class="btn" id="btnCloseSettings">返回浏览器 (Esc) ✕</button>
+    </div>
+    <div class="set-body"><div class="set-inner" id="setBody"></div></div>
+  </div>
+</div>
+
+<div id="clearDataModal" style="display:none;position:fixed;inset:0;z-index:500;align-items:center;justify-content:center;background:rgba(15,23,42,.32);">
+  <div class="card" style="width:480px;max-width:92vw;background:var(--card,#fff);color:var(--ink,#1f2329);border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.28);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+      <h3 style="margin:0;font-size:19px;">清除浏览数据</h3>
+      <button class="btn" id="cdClose" style="padding:2px 9px;">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted,#888);margin:6px 0 14px;line-height:1.6;">提示：只勾选「网页缓存」不会退出网站登录；勾选 Cookie 后相关网站需要重新登录。</p>
+    <div class="form-row" style="margin-bottom:10px;"><div class="lbl">时间范围</div>
+      <select class="inp w320" id="cdRange">
+        <option value="hour">过去 1 小时</option>
+        <option value="today">今天</option>
+        <option value="all" selected>全部时间</option>
+      </select>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;margin:12px 0 14px;" id="cdChecks">
+      <label><input type="checkbox" id="cdCache" checked> 缓存的图片和文件（网页缓存）</label>
+      <label><input type="checkbox" id="cdHistory" checked> 浏览历史记录</label>
+      <label><input type="checkbox" id="cdCookies"> Cookie 和其他站点数据（勾选会退出登录）</label>
+      <label><input type="checkbox" id="cdSiteData"> 网站本地数据（localStorage / IndexedDB）</label>
+      <label><input type="checkbox" id="cdDownloads"> 下载记录（只删列表记录，不删已下载文件）</label>
+    </div>
+    <div id="cdStatus" style="font-size:12.5px;color:var(--brass);min-height:20px;"></div>
+    <div class="btn-row" style="margin-top:14px;display:flex;justify-content:flex-end;gap:10px;">
+      <button class="btn" id="cdCancel">取消</button>
+      <button class="btn primary" id="cdOk">立即清除</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileExtInput" style="display:none" accept=".crx,.zip,.xpi">
+<input type="file" id="fileBmInput" style="display:none" accept=".html,.htm">
+<script src="app.js"></script>
+</body>
+</html>

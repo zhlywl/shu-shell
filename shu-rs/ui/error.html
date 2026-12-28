@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN" data-ui="ink" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>网页暂时打不开</title>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function(){
+      var root = document.documentElement;
+      root.dataset.ui = localStorage.getItem('shuPreset') || 'ink';
+      root.dataset.theme = localStorage.getItem('shuNight') === '1' ? 'dark' : 'light';
+    })();
+  </script>
+</head>
+<body class="error-page">
+<div class="page-wrap" style="max-width:980px;">
+  <div class="ecard err-top">
+    <div class="err-code-tag" id="errCode">无法访问</div>
+    <h1 class="err-title" id="errTitle">这个网页现在打不开</h1>
+    <p class="err-reason" id="errReason">正在读取原因…</p>
+    <div class="err-url" id="errUrl"></div>
+
+    <!-- http 兜底探测结果展示在卡片内（与顶部琥珀提示条同时存在） -->
+    <div class="http-probe-inline" id="httpInlineBox">
+      <div id="httpInlineText" style="margin-bottom:8px;line-height:1.6;"></div>
+      <button class="btn primary" id="btnPageUseHttp" style="background:#b45309;border-color:#b45309;display:none;">改用 http 打开</button>
+    </div>
+
+    <div class="btn-row" style="margin-top:6px;">
+      <button class="btn primary" id="btnRetry">重新加载</button>
+      <button class="btn" id="btnBack">返回上一页</button>
+      <button class="btn" id="btnCompat">换兼容核试试</button>
+    </div>
+  </div>
+
+  <div class="err-two-col">
+    <!-- 左栏：公益说明块（用户指定移到左边） -->
+    <div class="ecard charity-left" id="charityLeftCard">
+      <h3>公益 · 如果身边有走失的孩子</h3>
+      <div style="font-weight:700;font-size:13.5px;margin-top:8px;">孩子走失的每一分钟都关键，下面这些是立刻能用的。</div>
+      <ul>
+        <li><b>马上打 110 报警</b>，儿童失踪不需要等 24 小时，随时可以报案。</li>
+        <li>就近到公安机关<b>免费采血入库</b>（全国打拐 DNA 数据库），父母双方都采，比对不上也能留档。</li>
+        <li>公安部「团圆」系统（儿童失踪信息紧急发布平台）会把信息推送到走失地周边，可在支付宝、微博等平台的相关入口查看。</li>
+        <li>「宝贝回家」寻子网（baobeihuijia.com）有志愿者协助比对与扩散，可先登记再等联系。</li>
+        <li>看到疑似走失儿童：<b>先拍照、原地报警</b>，不要强行带走，也不要只发朋友圈等转发。</li>
+      </ul>
+      <div style="font-size:11.5px;opacity:.65;">以上为公开的救助渠道，本站不收集任何信息。</div>
+    </div>
+
+    <!-- 右栏：就近走失信息面板 -->
+    <div class="ecard nearby-right" id="nearbyRightCard">
+      <h3>就近的走失信息（按当前 IP 归属地）</h3>
+      <div class="nearby-sub" id="nearbyStatus">正在识别 IP 所在地并拉取就近公开信息…</div>
+      <div class="feed-list" id="feedList"></div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="small-btn primary" data-official="https://tongyuan.mps.gov.cn/" id="btnTuanyuanOfficial">公安部「团圆」平台入口</button>
+        <button class="small-btn primary" data-official="https://www.baobeihuijia.com/" id="btnBbhj">打开宝贝回家官网</button>
+        <button class="small-btn" id="btnRefreshNearby">刷新就近信息</button>
+      </div>
+      <div style="font-size:11px;opacity:.62;margin-top:8px;line-height:1.55;">
+        说明：公安部团圆系统与宝贝回家均无免密公开 API，且官网带 Cloudflare 人机验证，后台直接抓取会被拦截（实测 HTTP 521）。点击上方按钮可在本浏览器标签中直接打开官方页面（真实浏览器内核可通过人机验证后查看官方实时走失信息）；下方信息仅在配置授权数据源时按城市精确展示，绝不编造走失儿童信息。
+      </div>
+    </div>
+  </div>
+
+  <div class="ecard tech-box" id="techBox"></div>
+  <!-- 按用户要求：此处不放「枢浏览器 · 打不开的页面也把话说明白，不留白屏」页脚句 -->
+</div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var origUrl = q.get('url') || '';
+  var statusCode = q.get('status') || '';
+  var reasonText = q.get('reason') || '无法打开该网页（网络或服务器异常）';
+  var codeName = q.get('code') || 'NAV_FAILED';
+  var httpTarget = '';
+
+  function esc(s){ return String(s||'').replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  document.getElementById('errCode').textContent = codeName + (statusCode ? ' · 状态码 ' + statusCode : '');
+  document.getElementById('errReason').textContent = reasonText;
+  document.getElementById('errUrl').textContent = origUrl;
+
+  if (origUrl.startsWith('https://')) {
+    document.getElementById('httpInlineBox').style.display = 'block';
+    document.getElementById('httpInlineText').textContent = '正在后台检测这个网址的 http 能否连通，请稍候…';
+  }
+  document.getElementById('techBox').textContent = '技术信息：错误标识 ' + codeName + '（WebView2 状态码 ' + statusCode + '） · 原始地址：' + origUrl;
+
+  window.__shuHttpProbeResult = function(res){
+    var box = document.getElementById('httpInlineBox');
+    box.style.display = 'block';
+    if (res && res.ok && res.target) {
+      httpTarget = res.target;
+      box.style.background = '#fef3c7';
+      box.style.color = '#78350f';
+      box.style.borderColor = '#f59e0b';
+      document.getElementById('httpInlineText').textContent = '这个站点的 https 打不开（' + reasonText + '），但 http 能打开（' + (res.note||'') + '）。http 不加密，别在上面登录或付款。';
+      document.getElementById('btnPageUseHttp').style.display = 'inline-block';
+      document.getElementById('btnPageUseHttp').onclick = function(){
+        chrome.webview.postMessage({channel:'shuPage', cmd:'useHttp', target:httpTarget});
+      };
+    } else {
+      httpTarget = '';
+      box.style.background = 'rgba(127,127,127,.08)';
+      box.style.color = 'inherit';
+      box.style.borderColor = 'rgba(127,127,127,.3)';
+      document.getElementById('httpInlineText').textContent = '已尝试 http 兜底连接，也不可达。请检查网络连接、域名是否已停用或更换网络后再试。';
+      document.getElementById('btnPageUseHttp').style.display = 'none';
+    }
+  };
+
+  function applyNearbyVisibility(hasNearby){
+    var r = document.getElementById('nearbyRightCard');
+    var wrap = document.querySelector('.err-two-col');
+    var lc = document.getElementById('charityLeftCard');
+    if (hasNearby) {
+      r.style.display = '';
+      r.style.marginTop = '';
+      wrap.style.display = '';
+      wrap.style.maxWidth = '';
+      wrap.style.margin = '';
+      lc.style.maxWidth = '';
+    } else {
+      // 无法同步归属地/附近信息时：整块移除附近信息板块，左侧公益说明居中展示
+      r.style.display = 'none';
+      wrap.style.display = 'block';
+      wrap.style.maxWidth = '680px';
+      wrap.style.margin = '0 auto';
+    }
+  }
+
+  window.__shuCharityResult = function(res){
+    var ip = (res && res.ip) || {};
+    var city = (res && res.city) || ip.city || '';
+    var region = ip.region || ip.regionName || '';
+    var geoOk = res && !res.geoFailed && ip.ok !== false && !!city;
+    if (!geoOk) {
+      applyNearbyVisibility(false);
+      return;
+    }
+    applyNearbyVisibility(true);
+    var st = document.getElementById('nearbyStatus');
+    st.textContent = '当前 IP 归属地：' + (region ? region + ' · ' : '') + city;
+    var list = document.getElementById('feedList');
+    list.innerHTML = '';
+    var items = (res && Array.isArray(res.items)) ? res.items : [];
+    if (!items.length) {
+      var d = document.createElement('div');
+      d.className = 'feed-item';
+      d.textContent = '已同步到所在地区；暂未接入该地区授权的走失信息实时源，可点下方按钮在浏览器里直接查看官方最新名单。';
+      list.appendChild(d);
+    } else {
+      items.forEach(function(it){
+        var d = document.createElement('div');
+        d.className = 'feed-item';
+        d.innerHTML = '<b>' + esc(it.name || '走失信息') + '</b> · ' + esc(it.city || '') + '<br>' + esc(it.info || it.detail || '') + (it.date ? '<br><small>时间：' + esc(it.date) + '</small>' : '');
+        list.appendChild(d);
+      });
+    }
+  };
+
+  // 归属地请求超时/无回调保护：9 秒内未同步到归属地则移除附近信息板块
+  setTimeout(function(){
+    var st = document.getElementById('nearbyStatus');
+    if (st && st.textContent.indexOf('正在识别') === 0) applyNearbyVisibility(false);
+  }, 9000);
+
+  document.getElementById('btnRetry').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'retryUrl', url:origUrl});
+  };
+  document.getElementById('btnBack').onclick = function(){
+    history.back();
+  };
+  document.getElementById('btnCompat').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'switchCore', core:'compat'});
+  };
+  document.getElementById('btnBbhj').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:'https://www.baobeihuijia.com/'});
+  };
+  document.getElementById('btnRefreshNearby').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'charityNearby'});
+  };
+  document.getElementById('btnTuanyuanOfficial').onclick = function(){
+    chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:'https://tongyuan.mps.gov.cn/'});
+  };
+
+  window.__shuThemeUpdate = function(preset, night){
+    document.documentElement.dataset.ui = preset || 'ink';
+    document.documentElement.dataset.theme = night ? 'dark' : 'light';
+  };
+
+  chrome.webview.postMessage({channel:'shuPage', cmd:'charityNearby'});
+</script>
+</body>
+</html>

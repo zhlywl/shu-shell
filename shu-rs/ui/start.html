@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN" data-ui="ink" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>起始页 · 枢浏览器</title>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function(){
+      var q = new URLSearchParams(location.search);
+      var root = document.documentElement;
+      root.dataset.ui = q.get('ui') || localStorage.getItem('shuPreset') || 'ink';
+      root.dataset.theme = q.get('theme') === 'dark' ? 'dark' : (q.get('theme') === 'light' ? 'light' : (localStorage.getItem('shuNight') === '1' ? 'dark' : 'light'));
+    })();
+  </script>
+</head>
+<body class="start-page">
+<div class="page-wrap">
+  <div class="start-hero">
+    <div class="hero-logo" id="heroLogo">枢</div>
+    <div>
+      <h1 id="heroTitle">枢浏览器</h1>
+      <p id="heroSub">多内核原生浏览器 · 2.0 Rust 原生版（Rust Win32 + WebView2 内核，无 Electron 壳）</p>
+    </div>
+  </div>
+
+  <div class="sec-title">四个内核分别管什么（点击卡片立即把当前页切到该核）</div>
+  <div class="core-cards">
+    <div class="scard core-card" id="coreCard_speed" data-core="speed">
+      <h4>极速核 <span class="core-tag-en">SPEED · CHROME</span></h4>
+      <div class="core-badge-key">网页提示「请用谷歌浏览器 / Chrome 打开」→ 就用极速核</div>
+      <p>对外报标准 Chrome 身份（不含 Electron 标识），现代标准与脚本全量执行。</p>
+      <p><b>典型站点：</b>搜索、视频、社交、网盘、电商、在线文档。默认就是它。</p>
+    </div>
+    <div class="scard core-card" data-core="compat">
+      <h4>兼容核 <span class="core-tag-en">COMPAT · IE11</span></h4>
+      <p>把自己说成 IE11，独立 Cookie 环境，专治「请使用 IE / IE 兼容模式打开」的老系统。</p>
+      <p><b>典型站点：</b>银行网银、电子税务局、社保公积金、老政务、企业 OA。切过去需重新登录。</p>
+    </div>
+    <div class="scard core-card" data-core="legacy">
+      <h4>老标准核 <span class="core-tag-en">LEGACY · IE8</span></h4>
+      <p>再往下让一步，报 IE8 身份，进入网站留给老浏览器的代码分支。</p>
+      <p><b>典型站点：</b>十年以上老站、学校与县乡单位老查询页、只适配过 IE6/8 的系统。</p>
+    </div>
+    <div class="scard core-card" data-core="read">
+      <h4>阅读核 <span class="core-tag-en">READ · 正文提取</span></h4>
+      <p>把正文抽出来重新排版，剥离脚本浮层、广告和弹窗，只留干净的字和图。</p>
+      <p><b>典型站点：</b>新闻长文、公众号文章、论坛帖子、小说站、文献页（UA 同极速核）。</p>
+    </div>
+  </div>
+
+  <div class="sec-title">起始页直达（在新标签打开）</div>
+  <div class="scard" style="padding:14px 18px;">
+    <div class="pill-row">
+      <button class="pill-link" data-open="https://www.bing.com/" data-core="">Bing 搜索</button>
+      <button class="pill-link" data-open="https://www.baidu.com/" data-core="">百度</button>
+      <button class="pill-link" data-open="https://www.bilibili.com/" data-core="">哔哩哔哩</button>
+      <button class="pill-link" data-open="https://www.icbc.com.cn/" data-core="compat">工商银行（兼容核 IE11）</button>
+      <button class="pill-link" data-open="https://etax.chinatax.gov.cn/" data-core="compat">电子税务局（兼容核 IE11）</button>
+      <button class="pill-link" data-open="https://www.gov.cn/" data-core="speed">中国政府网（极速核）</button>
+    </div>
+  </div>
+
+  <div class="sec-title">外壳主题配色（只改浏览器标签栏、地址栏、书签栏、设置界面，不改网页底色）</div>
+  <div class="scard" style="padding:14px 18px;">
+    <div class="themecard-row" id="themeRow"></div>
+    <p style="margin:10px 0 0;font-size:12px;opacity:.7;">网页底色与字色只由顶部 🌙「白天 / 夜间」按钮决定。上面的 8 个色卡只改浏览器自己的外壳配色。</p>
+  </div>
+
+  <div class="sec-title">鼠标手势与常用快捷键</div>
+  <div class="core-cards">
+    <div class="scard" style="padding:14px 18px;font-size:12.5px;line-height:2;">
+      <b>鼠标手势（按住右键画轨迹，松手执行；小幅度点击不拦截右键菜单）</b><br>
+      ← 左划：后退 &nbsp;|&nbsp; → 右划：前进<br>
+      ↑ 上划：回顶部 &nbsp;|&nbsp; ↓ 下划：到底部<br>
+      ↓→ 下再右：关闭标签 &nbsp;|&nbsp; ↑→ 上再右：新建标签<br>
+      ↑↓ 上再下：刷新页面 &nbsp;|&nbsp; ←→ 左再右：恢复刚关掉的标签
+    </div>
+    <div class="scard" style="padding:14px 18px;font-size:12.5px;line-height:1.95;">
+      <span class="kbd">Ctrl+T</span> 新标签 &nbsp; <span class="kbd">Ctrl+W</span> 关标签 &nbsp; <span class="kbd">Ctrl+Shift+T</span> 恢复标签<br>
+      <span class="kbd">Ctrl+L / Alt+D</span> 地址栏 &nbsp; <span class="kbd">Alt+←/→</span> 前进后退 &nbsp; <span class="kbd">F5</span> 刷新<br>
+      <span class="kbd">Ctrl+F</span> 页内查找 &nbsp; <span class="kbd">Ctrl+D</span> 收藏 &nbsp; <span class="kbd">Ctrl+J</span> 下载列表<br>
+      <span class="kbd">Ctrl+Shift+N</span> 无痕标签 &nbsp; <span class="kbd">F11</span> 全屏 &nbsp; <span class="kbd">F12</span> 开发者工具
+    </div>
+  </div>
+  <p style="font-size:11.5px;opacity:.62;margin-top:16px;">说明：四核通过设置对应的 User-Agent 身份与独立 Cookie 环境工作；个别强校验 Client Hints 的站点仍按 Chromium 内核识别。极速核不自动弹「请用 Chrome」，如个别站点提示，多为对 Chromium 内核品牌的判定。</p>
+</div>
+<script>
+  var PRESETS = [
+    ['brass','黄铜','#f4efe3','#9c6b2f'], ['ink','墨蓝','#e4ecf6','#2f5d8a'],
+    ['moss','苔绿','#e6eee2','#4b6b4a'], ['wine','酒红','#f4e6e9','#8c3f4a'],
+    ['slate','石墨','#e6e8eb','#5b5f66'], ['sakura','樱花','#fbeaf0','#d4577c'],
+    ['sky','天青','#e3f0f7','#0b7ea8'], ['sand','暖沙','#f6ecdb','#8a6a3f']
+  ];
+  var curCore = new URLSearchParams(location.search).get('core') || 'speed';
+  var curUi = document.documentElement.dataset.ui || 'ink';
+
+  function renderThemeRow(){
+    var row = document.getElementById('themeRow');
+    row.innerHTML = '';
+    PRESETS.forEach(function(p){
+      var b = document.createElement('button');
+      b.className = 'mini-theme' + (p[0] === curUi ? ' active' : '');
+      b.innerHTML = '<div class="dot" style="background:linear-gradient(135deg,'+p[2]+' 60%,'+p[3]+' 60%)"></div>'+p[1];
+      b.onclick = function(){
+        curUi = p[0];
+        localStorage.setItem('shuPreset', curUi);
+        document.documentElement.dataset.ui = curUi;
+        renderThemeRow();
+        chrome.webview.postMessage({channel:'shuPage', cmd:'setTheme', preset:curUi});
+      };
+      row.appendChild(b);
+    });
+  }
+  function markCore(c){
+    curCore = c;
+    document.querySelectorAll('.core-card').forEach(function(el){
+      el.classList.toggle('active-core', el.getAttribute('data-core') === c);
+    });
+  }
+  markCore(curCore);
+  renderThemeRow();
+
+  document.querySelectorAll('.core-card').forEach(function(card){
+    card.addEventListener('click', function(){
+      var c = card.getAttribute('data-core');
+      markCore(c);
+      chrome.webview.postMessage({channel:'shuPage', cmd:'switchCore', core:c});
+    });
+  });
+  document.querySelectorAll('[data-open]').forEach(function(btn){
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      chrome.webview.postMessage({channel:'shuPage', cmd:'openUrl', url:btn.getAttribute('data-open'), core:btn.getAttribute('data-core')||''});
+    });
+  });
+
+  window.__shuThemeUpdate = function(preset, night, label){
+    document.documentElement.dataset.ui = preset || 'ink';
+    document.documentElement.dataset.theme = night ? 'dark' : 'light';
+    if (preset) localStorage.setItem('shuPreset', preset);
+    localStorage.setItem('shuNight', night ? '1' : '0');
+    curUi = preset || curUi;
+    renderThemeRow();
+  };
+</script>
+</body>
+</html>
