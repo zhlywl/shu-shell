@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN" data-ui="ink" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>网址导航 · 枢浏览器</title>
+  <script>
+    (function(){
+      var q = new URLSearchParams(location.search);
+      var root = document.documentElement;
+      root.dataset.ui = q.get('ui') || localStorage.getItem('shuPreset') || 'ink';
+      root.dataset.theme = q.get('theme') === 'dark' ? 'dark' : (q.get('theme') === 'light' ? 'light' : (localStorage.getItem('shuNight') === '1' ? 'dark' : 'light'));
+    })();
+  </script>
+  <style>
+    :root {
+      --n-bg: #ffffff; --n-soft: #f7f8fa; --n-card: #ffffff; --n-ink: #1f2329; --n-muted: #8a919c; --n-line: #eef0f3;
+    }
+    :root[data-theme='dark'] {
+      --n-bg: #14181d; --n-soft: #1b2128; --n-card: #202730; --n-ink: #e8ecf2; --n-muted: #97a3b3; --n-line: #2d3642;
+    }
+    html, body { margin:0; padding:0; width:100%; min-height:100%; background:var(--n-bg); color:var(--n-ink); font-family:'Segoe UI','Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif; overflow-y:auto; }
+    button, input, select { font-family:inherit; }
+    button { cursor:pointer; }
+    .nav-top { display:flex; align-items:center; justify-content:space-between; padding:18px 36px 4px; min-height:36px; }
+    .weather-line { display:flex; align-items:center; gap:7px; font-size:14px; color:#22262b; position:relative; flex-wrap:wrap; }
+    :root[data-theme='dark'] .weather-line { color:#d6dee8; }
+    .w-city { font-weight:600; color:#4a5568; }
+    :root[data-theme='dark'] .w-city { color:#b7c3d1; }
+    .w-icon { width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; color:#f5b800; font-size:20px; }
+    .w-temp { font-weight:600; }
+    .w-aqi { font-size:13px; color:#3b6b4b; background:#eaf7ee; border-radius:4px; padding:1px 6px; }
+    .w-aqi:empty { display:none; }
+    .w-week-btn { border:0; background:transparent; color:#2c86c8; font-size:13.5px; padding:2px 4px; margin-left:4px; }
+    .w-week-btn:hover { text-decoration:underline; }
+    .w-retry { border:0; background:transparent; color:var(--n-muted); font-size:12px; margin-left:6px; text-decoration:underline; }
+    .top-right { display:flex; align-items:center; gap:26px; position:relative; z-index:40; }
+    .top-menu-btn { border:0; background:transparent; color:#1f2329; font-size:15px; display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border-radius:6px; }
+    :root[data-theme='dark'] .top-menu-btn { color:#dbe3ed; }
+    .top-menu-btn:hover, .top-menu-btn.open { background:var(--n-soft); }
+    .top-menu-btn svg { width:18px; height:18px; opacity:.78; }
+
+    .pop-panel { position:fixed; top:58px; right:36px; width:404px; background:var(--n-card); color:var(--n-ink); border:1px solid var(--n-line); border-radius:12px; box-shadow:0 14px 42px rgba(0,0,0,.16); z-index:90; overflow:hidden; }
+    .pop-panel[hidden] { display:none; }
+    .pop-head { display:flex; align-items:center; justify-content:space-between; padding:15px 20px 11px; border-bottom:1px solid var(--n-line); }
+    .pop-head .t { font-weight:700; font-size:17px; display:flex; align-items:center; gap:8px; }
+    .pop-close { border:0; background:transparent; font-size:20px; color:var(--n-muted); line-height:1; padding:2px 6px; border-radius:5px; }
+    .pop-close:hover { background:var(--n-soft); }
+    .pop-body { padding:10px 16px 16px; max-height:70vh; overflow-y:auto; }
+    .custom-desktop-row { background:var(--n-soft); border-radius:8px; padding:15px 18px; font-size:15px; margin:4px 0 10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; }
+    .custom-desktop-row:hover { filter:brightness(.97); }
+    .lay-item { display:flex; align-items:flex-start; gap:12px; padding:11px 12px; border-radius:8px; cursor:pointer; }
+    .lay-item:hover { background:var(--n-soft); }
+    .lay-radio { width:18px; height:18px; border-radius:50%; border:2px solid #cbd2dc; margin-top:2px; flex:0 0 auto; position:relative; }
+    .lay-item.checked .lay-radio { border-color:#1ec98b; background:#1ec98b; }
+    .lay-item.checked .lay-radio::after { content:''; position:absolute; inset:4px; background:#fff; border-radius:50%; }
+    .lay-name { font-size:15px; font-weight:600; color:var(--n-ink); }
+    .lay-item.checked .lay-name { color:#16a874; }
+    :root[data-theme='dark'] .lay-item.checked .lay-name { color:#4ce0a4; }
+    .lay-desc { font-size:12px; color:var(--n-muted); margin-top:3px; }
+    .lay-check { margin-left:auto; color:#16c77f; font-weight:700; font-size:17px; }
+
+    .skin-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; margin-top:6px; }
+    .skin-card { border:2px solid var(--n-line); border-radius:10px; padding:10px; background:var(--n-card); cursor:pointer; display:flex; align-items:center; gap:9px; font-size:14px; }
+    .skin-card.cur { border-color:var(--brass); font-weight:700; }
+    .skin-swatch { width:34px; height:22px; border-radius:5px; flex:0 0 auto; border:1px solid rgba(0,0,0,.08); }
+    .pop-foot { margin-top:14px; padding-top:12px; border-top:1px solid var(--n-line); display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+    .link-btn { border:0; background:transparent; color:var(--brass); font-size:13px; padding:4px 2px; text-decoration:underline; }
+
+    .week-card { position:absolute; left:0; top:36px; width:440px; background:var(--n-card); border:1px solid var(--n-line); border-radius:12px; box-shadow:0 10px 32px rgba(0,0,0,.14); padding:14px 16px; z-index:60; }
+    .week-card[hidden] { display:none; }
+    .week-title { font-weight:700; margin-bottom:8px; font-size:14px; }
+    .week-row { display:grid; grid-template-columns:64px 1fr 42px 1fr 52px; gap:4px; font-size:12.5px; padding:6px 0; border-top:1px solid var(--n-line); align-items:center; }
+    .week-row.head { border-top:0; color:var(--n-muted); font-size:12px; }
+
+    .hero-zone { max-width:1320px; margin:0 auto; padding:46px 40px 12px; display:flex; flex-direction:column; align-items:center; }
+    .brand-strip { text-align:center; margin-bottom:30px; }
+    .brand-strip h1 { margin:0; font-size:34px; font-weight:800; letter-spacing:1px; }
+    .brand-strip p { margin:8px 0 0; color:var(--n-muted); font-size:14px; }
+    .search-row { display:flex; width:min(900px, 100%); height:60px; border:2px solid var(--accent-nav, #1ec98b); border-radius:4px; overflow:hidden; background:#fff; box-shadow:0 3px 14px rgba(30,201,139,.08); }
+    :root[data-theme='dark'] .search-row { background:#1d252f; }
+    .se-sel { border:0; background:transparent; color:#4b5563; font-size:14px; padding:0 6px 0 16px; outline:none; cursor:pointer; flex:0 0 auto; }
+    :root[data-theme='dark'] .se-sel { color:#cbd5e1; }
+    .se-sel option { color:#1f2329; background:#fff; }
+    .search-input { flex:1; border:0; outline:none; font-size:17px; padding:0 14px; background:transparent; color:#1f2329; }
+    :root[data-theme='dark'] .search-input { color:#f1f5f9; }
+    .search-btn { width:122px; border:0; background:var(--accent-nav, #1ec98b); color:#fff; font-size:18px; font-weight:700; letter-spacing:2px; flex:0 0 auto; }
+    .search-btn:hover { filter:brightness(.95); }
+
+    .main-zone { max-width:1400px; margin:0 auto; padding:22px 56px 56px; }
+    .sec-head { display:flex; align-items:center; justify-content:space-between; margin:10px 0 20px; }
+    .sec-head h2 { margin:0; font-size:20px; font-weight:700; color:var(--n-ink); }
+    .sec-head .sub { font-size:12.5px; color:var(--n-muted); margin-left:10px; font-weight:400; }
+    .sec-actions { display:flex; gap:8px; align-items:center; }
+    .ghost-btn { border:1px solid var(--n-line); background:var(--n-card); color:var(--n-ink); border-radius:7px; padding:6px 12px; font-size:13px; }
+    .ghost-btn:hover { background:var(--n-soft); }
+    .tile-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:24px 24px; }
+    .tile-card { position:relative; border-radius:10px; overflow:hidden; background:var(--n-card); box-shadow:0 2px 8px rgba(0,0,0,.06); border:1px solid var(--n-line); transition:transform .12s ease, box-shadow .12s ease; cursor:pointer; }
+    .tile-card:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(0,0,0,.12); }
+    .tile-hero { height:112px; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; }
+    .tile-logo-text { font-size:30px; font-weight:800; letter-spacing:.5px; text-align:center; padding:0 12px; line-height:1.2; text-shadow:0 1px 2px rgba(0,0,0,.06); }
+    .tile-big-icon-wrap { width:68px; height:68px; border-radius:16px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(0,0,0,.1); font-size:32px; font-weight:800; position:relative; }
+    .tile-big-icon-wrap img { width:44px; height:44px; object-fit:contain; position:relative; z-index:2; }
+    .tile-info { height:46px; display:flex; align-items:center; justify-content:space-between; padding:0 15px; background:var(--n-card); }
+    .tile-name { font-size:15px; font-weight:600; color:var(--n-ink); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .tile-ops { display:flex; gap:3px; opacity:0; transition:opacity .12s; }
+    .tile-card:hover .tile-ops { opacity:1; }
+    .op-btn { border:0; background:transparent; color:var(--n-muted); width:24px; height:24px; border-radius:4px; font-size:13px; }
+    .op-btn:hover { background:var(--n-soft); color:var(--n-ink); }
+    .tile-add { height:160px; border:2px dashed #d5dbe4; background:var(--n-soft); border-radius:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--n-muted); cursor:pointer; }
+    .tile-add:hover { border-color:var(--accent-nav, #1ec98b); color:#16a874; }
+    .tile-add .plus { font-size:38px; font-weight:300; line-height:1; }
+    .tile-add .txt { font-size:14px; font-weight:600; }
+
+    .hot-links { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px 18px; background:var(--n-card); border:1px solid var(--n-line); border-radius:10px; padding:20px 22px; }
+    .hot-link { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:7px; text-decoration:none; color:var(--n-ink); font-size:14.5px; cursor:pointer; }
+    .hot-link:hover { background:var(--n-soft); }
+    .hot-dot { width:28px; height:28px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:13px; font-weight:700; flex:0 0 auto; }
+
+    .blank-restore { position:fixed; top:14px; right:20px; z-index:50; opacity:.35; }
+    .blank-restore:hover { opacity:1; }
+    [hidden] { display:none !important; }
+
+    .modal-mask { position:fixed; inset:0; background:rgba(15,23,42,.32); display:flex; align-items:center; justify-content:center; z-index:200; }
+    .modal-mask[hidden] { display:none; }
+    .modal-box { width:470px; max-width:94vw; background:var(--n-card); color:var(--n-ink); border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.25); padding:22px 24px; }
+    .modal-title { font-size:19px; font-weight:700; margin-bottom:6px; }
+    .modal-sub { font-size:13px; color:var(--n-muted); margin-bottom:16px; }
+    .fld { margin-bottom:12px; }
+    .fld label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+    .fld input[type=text] { width:100%; box-sizing:border-box; border:1px solid var(--n-line); background:var(--n-soft); color:var(--n-ink); border-radius:8px; padding:10px 12px; font-size:14px; outline:none; }
+    .fld input[type=text]:focus { border-color:var(--brass); }
+    .color-picks { display:flex; gap:8px; flex-wrap:wrap; }
+    .cpick { width:26px; height:26px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
+    .cpick.sel { border-color:var(--n-ink); transform:scale(1.1); }
+    .style-picks { display:flex; gap:10px; margin-top:4px; }
+    .spick { flex:1; border:2px solid var(--n-line); border-radius:8px; padding:8px; text-align:center; font-size:13px; cursor:pointer; background:var(--n-card); }
+    .spick.sel { border-color:#1ec98b; font-weight:700; }
+    .modal-btns { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+    .btn-ok { background:#1ec98b; color:#fff; border:0; border-radius:8px; padding:9px 20px; font-size:14px; font-weight:700; }
+    .btn-cancel { background:var(--n-soft); color:var(--n-ink); border:1px solid var(--n-line); border-radius:8px; padding:9px 16px; font-size:14px; }
+    .toast-tip { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:#1f2937; color:#fff; font-size:13px; padding:9px 16px; border-radius:8px; z-index:300; opacity:0; pointer-events:none; transition:opacity .2s; }
+    .toast-tip.show { opacity:.95; }
+  </style>
+</head>
+<body>
+  <div class="nav-top" id="navTopBar">
+    <div class="weather-line" id="weatherLine">
+      <span class="w-city" id="wCity">本地天气</span>
+      <span class="w-icon" id="wIcon">☀</span>
+      <span id="wText">天气加载中…</span>
+      <span class="w-temp" id="wTemp"></span>
+      <span class="w-aqi" id="wAqi"></span>
+      <button class="w-week-btn" id="btnWeekWeather">查看本周天气 &gt;</button>
+      <button class="w-retry" id="btnRetryWeather" hidden>重试</button>
+      <div class="week-card" id="weekCard" hidden></div>
+    </div>
+    <div class="top-right">
+      <button class="top-menu-btn" id="btnLayoutMenu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+        <span>页面布局</span><span style="font-size:11px;">▾</span>
+      </button>
+      <button class="top-menu-btn" id="btnSkinCenter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 4v5c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V7z"/></svg>
+        <span>皮肤中心</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="pop-panel" id="layoutPanel" hidden>
+    <div class="pop-head">
+      <div class="t"><span style="cursor:pointer;font-weight:400;font-size:20px;" id="layBack">‹</span> 其他布局</div>
+      <button class="pop-close" data-close="layoutPanel">✕</button>
+    </div>
+    <div class="pop-body">
+      <div class="custom-desktop-row" id="btnCustomDesktop"><span>自定义桌面</span><span style="color:var(--n-muted);font-size:13px;">添加/管理图标 &gt;</span></div>
+      <div id="layoutOptions"></div>
+    </div>
+  </div>
+
+  <div class="pop-panel" id="skinPanel" hidden style="width:380px;">
+    <div class="pop-head">
+      <div class="t">皮肤中心</div>
+      <button class="pop-close" data-close="skinPanel">✕</button>
+    </div>
+    <div class="pop-body">
+      <div style="font-size:12.5px;color:var(--n-muted);margin-bottom:4px;">同步更换浏览器外壳 UI 配色与主页强调色（不改网页内容配色）：</div>
+      <div class="skin-grid" id="skinGrid"></div>
+      <div class="pop-foot">
+        <span>白天 / 夜间模式改网页底色</span>
+        <button class="ghost-btn" id="btnToggleNightInSkin">切换夜间/白天</button>
+      </div>
+      <div class="pop-foot">
+        <span>想换成四核说明主页？</span>
+        <button class="link-btn" id="btnUseClassicHome">设为经典四核主页</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-zone" id="searchZone">
+    <div class="brand-strip" id="navBrandStrip">
+      <h1 id="navBrandTitle">网址导航</h1>
+      <p>添加你常用的大图标网站，布局随心选</p>
+    </div>
+    <div class="search-row">
+      <select class="se-sel" id="navEngine" title="选择搜索引擎">
+        <option value="https://www.baidu.com/s?wd=">百度</option>
+        <option value="https://www.bing.com/search?q=">必应 Bing</option>
+        <option value="https://www.sogou.com/web?query=">搜狗</option>
+        <option value="https://www.google.com/search?q=">Google</option>
+        <option value="https://www.so.com/s?q=">360搜索</option>
+      </select>
+      <input type="text" class="search-input" id="navSearchInput" placeholder="搜索关键词，或直接输入网址" autocomplete="off">
+      <button class="search-btn" id="navSearchBtn">搜索</button>
+    </div>
+  </div>
+
+  <div class="main-zone" id="tilesZone">
+    <div class="sec-head">
+      <h2>我的网址 <span class="sub" id="tileCountText">点击图标直达 · 悬停右上角可编辑/删除</span></h2>
+      <div class="sec-actions">
+        <button class="ghost-btn" id="btnAddTileTop">+ 添加常用网站</button>
+        <button class="ghost-btn" id="btnResetTiles" title="恢复默认大图标网站">恢复默认</button>
+      </div>
+    </div>
+    <div class="tile-grid" id="tileGrid"></div>
+  </div>
+
+  <div class="main-zone" id="hotZone" hidden>
+    <div class="sec-head">
+      <h2>常用网址</h2>
+      <div class="sec-actions"><button class="ghost-btn" id="btnToBigIcons">切换为大图标视图</button></div>
+    </div>
+    <div class="hot-links" id="hotLinks"></div>
+  </div>
+
+  <button class="ghost-btn blank-restore" id="blankRestoreBtn" hidden title="恢复主页布局">恢复主页布局</button>
+
+  <div class="modal-mask" id="tileModal" hidden>
+    <div class="modal-box">
+      <div class="modal-title" id="modalTitle">添加常用网站</div>
+      <div class="modal-sub">支持大图标展示；添加后会自动保存到你的主页配置，重启不丢失。</div>
+      <div class="fld">
+        <label>网站名称</label>
+        <input type="text" id="tileNameInp" maxlength="24" placeholder="例如：公司 OA、B站、GitHub">
+      </div>
+      <div class="fld">
+        <label>网站网址</label>
+        <input type="text" id="tileUrlInp" placeholder="https:// 例如 https://www.bilibili.com">
+      </div>
+      <div class="fld">
+        <label>图标样式</label>
+        <div class="style-picks">
+          <div class="spick sel" data-mode="favicon">网站大图标（自动取图标）</div>
+          <div class="spick" data-mode="brand">彩色品牌大字块</div>
+        </div>
+      </div>
+      <div class="fld" id="tileColorFld">
+        <label>底色</label>
+        <div class="color-picks" id="colorPicks"></div>
+      </div>
+      <div class="modal-btns">
+        <button class="btn-cancel" id="modalCancel">取消</button>
+        <button class="btn-ok" id="modalOk">保存网站</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast-tip" id="navToast"></div>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  var state = {
+    layout: 'url_search',
+    tiles: [],
+    preset: params.get('ui') || 'ink',
+    night: params.get('theme') === 'dark',
+    engine: 'https://www.baidu.com/s?wd=',
+    appName: '枢浏览器'
+  };
+  var curStyleMode = 'favicon';
+  var curPickColor = '#1ec98b';
+  var editingIdx = -1;
+  var presetPalette = [
+    ['brass','黄铜','#9c6b2f','#eae3d3'], ['ink','墨蓝','#2f5d8a','#d7e2ee'],
+    ['moss','苔绿','#4b6b4a','#d9e5d3'], ['wine','酒红','#8c3f4a','#ecd6db'],
+    ['slate','石墨','#5b5f66','#dadde1'], ['sakura','樱花','#d4577c','#f4dbe4'],
+    ['sky','天青','#0b7ea8','#d3e7f1'], ['sand','暖沙','#8a6a3f','#ecdfc9']
+  ];
+  var accentMap = { brass:'#b8863b', ink:'#2f5d8a', moss:'#3fa36b', wine:'#a24a56', slate:'#5b5f66', sakura:'#d4577c', sky:'#0b8ab8', sand:'#b8893d' };
+  var defaultTilesCache = null;
+  var colorOptions = ['#1ec98b','#2f80ed','#9b51e0','#eb5757','#f2994a','#f2c94c','#27ae60','#00a1d6','#eb3b8b','#e1251b','#ff5000','#20262e'];
+
+  function $(id){ return document.getElementById(id); }
+  function post(obj){ if (window.chrome && window.chrome.webview) chrome.webview.postMessage(obj); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function toast(msg){ var t=$('navToast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._tm); t._tm=setTimeout(function(){ t.classList.remove('show'); }, 2200); }
+
+  var layouts = [
+    { id:'hot', name:'常用网址', desc:'紧凑网址链接列表（节省空间）' },
+    { id:'url_search', name:'网址+搜索', desc:'搜索框 + 大图标常用网站磁贴（推荐）' },
+    { id:'only_search', name:'仅搜索', desc:'只保留搜索框，简洁干净' },
+    { id:'only_url', name:'仅网址', desc:'只保留大图标常用网站，隐藏搜索框' },
+    { id:'blank', name:'空白页', desc:'纯空白主页（右上角可恢复）' }
+  ];
+
+  function applyVisuals(){
+    var lay = state.layout || 'url_search';
+    $('layoutOptions').innerHTML = layouts.map(function(l){
+      return '<div class="lay-item'+(l.id===lay?' checked':'')+'" data-lay="'+l.id+'" id="layOpt_'+l.id+'">' +
+        '<div class="lay-radio"></div>' +
+        '<div><div class="lay-name">'+l.name+'</div><div class="lay-desc">'+l.desc+'</div></div>' +
+        (l.id===lay ? '<div class="lay-check">✓</div>' : '') + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('.lay-item[data-lay]'), function(el){
+      el.onclick = function(){
+        var id = el.getAttribute('data-lay');
+        state.layout = id;
+        applyVisuals();
+        post({ channel:'shuPage', cmd:'navSetLayout', layout:id });
+      };
+    });
+
+    var isBlank = lay === 'blank';
+    var showSearch = !isBlank && (lay === 'url_search' || lay === 'only_search' || lay === 'hot');
+    var showTiles = !isBlank && (lay === 'url_search' || lay === 'only_url');
+    var showHot = !isBlank && (lay === 'hot' || lay === 'only_url');
+    // 仅网址：只保留大图标磁贴区，隐藏搜索与文字链接（保证语义纯粹）
+    if (lay === 'only_url') showHot = false;
+
+    $('navTopBar').style.display = isBlank ? 'none' : 'flex';
+    $('blankRestoreBtn').hidden = !isBlank;
+    $('searchZone').hidden = !showSearch;
+    $('navBrandStrip').hidden = lay === 'only_search';
+    $('tilesZone').hidden = !showTiles;
+    $('hotZone').hidden = !showHot;
+
+    if (showSearch) $('navEngine').value = state.engine || 'https://www.baidu.com/s?wd=';
+    renderTiles();
+    renderHotLinks();
+    renderSkins();
+  }
+
+  function renderTiles(){
+    var g = $('tileGrid');
+    var tiles = state.tiles || [];
+    var html = tiles.map(function(t, i){
+      var fg = t.fg || '#ffffff';
+      var inner;
+      if (t.logo) {
+        inner = '<span class="tile-logo-text" style="color:'+esc(fg)+'">'+esc(t.logo)+'</span>';
+      } else {
+        var initial = (t.title || '网').slice(0,1);
+        var favSrc = 'https://www.google.com/s2/favicons?domain_url=' + encodeURIComponent(t.url) + '&sz=128';
+        inner = '<div class="tile-big-icon-wrap"><span style="color:#cbd5e1;position:absolute;">'+esc(initial)+'</span><img src="'+esc(favSrc)+'" alt="" onerror="this.style.display=\'none\'" style="position:relative;z-index:2;"></div>';
+      }
+      return '<div class="tile-card" data-idx="'+i+'">' +
+        '<div class="tile-hero" style="background:'+esc(t.bg||'#2f80ed')+'">'+inner+'</div>' +
+        '<div class="tile-info"><span class="tile-name">'+esc(t.title)+'</span>' +
+          '<div class="tile-ops"><button class="op-btn" data-edit="'+i+'" title="编辑">✎</button><button class="op-btn" data-del="'+i+'" title="删除">×</button></div>' +
+        '</div></div>';
+    }).join('');
+    html += '<div class="tile-add" id="tileAddCard"><div class="plus">+</div><div class="txt">添加大图标网站</div></div>';
+    g.innerHTML = html;
+    $('tileCountText').textContent = '共 '+tiles.length+' 个常用网站 · 点击卡片直达，悬停右上角可编辑/删除';
+
+    Array.prototype.forEach.call(g.querySelectorAll('.tile-card'), function(el){
+      el.addEventListener('click', function(e){
+        var target = e.target;
+        if (target && target.getAttribute && target.getAttribute('data-del')) return;
+        if (target && target.getAttribute && target.getAttribute('data-edit')) return;
+        var i = parseInt(el.getAttribute('data-idx'), 10);
+        var t = (state.tiles || [])[i];
+        if (!t) return;
+        if (e.button === 1 || e.ctrlKey) {
+          post({ channel:'shuPage', cmd:'openUrl', url:t.url });
+        } else {
+          post({ channel:'shuPage', cmd:'navSearch', url:t.url });
+        }
+      });
+    });
+    Array.prototype.forEach.call(g.querySelectorAll('[data-del]'), function(b){
+      b.onclick = function(e){
+        e.stopPropagation();
+        var i = parseInt(b.getAttribute('data-del'), 10);
+        var nt = (state.tiles || []).filter(function(_, idx){ return idx !== i; });
+        post({ channel:'shuPage', cmd:'navSetTiles', tiles:nt });
+      };
+    });
+    Array.prototype.forEach.call(g.querySelectorAll('[data-edit]'), function(b){
+      b.onclick = function(e){
+        e.stopPropagation();
+        openModal(parseInt(b.getAttribute('data-edit'), 10));
+      };
+    });
+    var addC = $('tileAddCard');
+    if (addC) addC.onclick = function(){ openModal(-1); };
+  }
+
+  function renderHotLinks(){
+    var h = $('hotLinks');
+    h.innerHTML = (state.tiles || []).map(function(t){
+      var bg = t.bg && t.bg.indexOf('#')===0 ? t.bg : '#2f5d8a';
+      var fg = bg === '#ffffff' ? '#2f5d8a' : '#ffffff';
+      return '<div class="hot-link" data-url="'+esc(t.url)+'"><span class="hot-dot" style="background:'+esc(bg)+';color:'+fg+'">'+esc((t.title||'网').slice(0,1))+'</span><span>'+esc(t.title)+'</span></div>';
+    }).join('');
+    Array.prototype.forEach.call(h.querySelectorAll('.hot-link'), function(el){
+      el.onclick = function(){ post({ channel:'shuPage', cmd:'navSearch', url:el.getAttribute('data-url') }); };
+    });
+  }
+
+  function renderSkins(){
+    $('skinGrid').innerHTML = presetPalette.map(function(p){
+      return '<div class="skin-card'+(p[0]===state.preset?' cur':'')+'" data-skin="'+p[0]+'"><span class="skin-swatch" style="background:linear-gradient(135deg,'+p[3]+' 45%,'+p[2]+' 46%)"></span><span>'+p[1]+'</span></div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-skin]'), function(el){
+      el.onclick = function(){
+        var p = el.getAttribute('data-skin');
+        document.documentElement.dataset.ui = p;
+        localStorage.setItem('shuPreset', p);
+        state.preset = p;
+        document.documentElement.style.setProperty('--accent-nav', accentMap[p] || '#1ec98b');
+        renderSkins();
+        post({ channel:'shuPage', cmd:'setTheme', preset:p });
+      };
+    });
+    document.documentElement.style.setProperty('--accent-nav', accentMap[state.preset] || accentMap.brass || '#1ec98b');
+    // 默认网址+搜索使用清爽绿色强调（与参考截图一致），其它皮肤同步配色色
+    if (state.preset === 'ink') document.documentElement.style.setProperty('--accent-nav', '#1ec98b');
+  }
+
+  // 弹窗：添加/编辑大图标网站
+  function openModal(idx){
+    editingIdx = idx;
+    var t = idx >= 0 ? state.tiles[idx] : null;
+    $('modalTitle').textContent = t ? '编辑常用网站' : '添加大图标常用网站';
+    $('tileNameInp').value = t ? t.title : '';
+    $('tileUrlInp').value = t ? t.url : '';
+    curStyleMode = (t && t.logo) ? 'brand' : 'favicon';
+    curPickColor = (t && t.bg) ? t.bg : '#1ec98b';
+    updateModalStyleUI();
+    $('tileModal').hidden = false;
+    setTimeout(function(){ $('tileNameInp').focus(); }, 50);
+  }
+  function updateModalStyleUI(){
+    Array.prototype.forEach.call(document.querySelectorAll('.spick'), function(el){
+      el.classList.toggle('sel', el.getAttribute('data-mode') === curStyleMode);
+    });
+    $('tileColorFld').style.display = curStyleMode === 'brand' ? 'block' : 'none';
+    $('colorPicks').innerHTML = colorOptions.map(function(c){
+      return '<div class="cpick'+(c===curPickColor?' sel':'')+'" data-color="'+c+'" style="background:'+c+'"></div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-color]'), function(el){
+      el.onclick = function(){ curPickColor = el.getAttribute('data-color'); updateModalStyleUI(); };
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.spick'), function(el){
+    el.onclick = function(){ curStyleMode = el.getAttribute('data-mode'); updateModalStyleUI(); };
+  });
+  $('modalCancel').onclick = function(){ $('tileModal').hidden = true; };
+  $('modalOk').onclick = function(){
+    var name = $('tileNameInp').value.trim();
+    var url = $('tileUrlInp').value.trim();
+    if (!name) { toast('请填写网站名称'); return; }
+    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    if (!/^https?:\/\//i.test(url)) { toast('网址需以 http:// 或 https:// 开头'); return; }
+    var item = { title:name, url:url, bg:curStyleMode==='brand'?curPickColor:'#eef4ff', fg:'#ffffff', logo:curStyleMode==='brand'?name:'' };
+    var nt = (state.tiles || []).slice();
+    if (editingIdx >= 0 && nt[editingIdx]) {
+      var old = nt[editingIdx];
+      item.fg = old.fg || '#ffffff';
+      nt[editingIdx] = item;
+    } else {
+      nt.push(item);
+    }
+    $('tileModal').hidden = true;
+    post({ channel:'shuPage', cmd:'navSetTiles', tiles:nt });
+    toast('已保存常用网站');
+  };
+
+  // 面板开关
+  $('btnLayoutMenu').onclick = function(e){
+    e.stopPropagation();
+    $('skinPanel').hidden = true;
+    $('layoutPanel').hidden = !$('layoutPanel').hidden;
+  };
+  $('btnSkinCenter').onclick = function(e){
+    e.stopPropagation();
+    $('layoutPanel').hidden = true;
+    $('skinPanel').hidden = !$('skinPanel').hidden;
+  };
+  $('layBack').onclick = function(){ $('layoutPanel').hidden = true; };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function(b){
+    b.onclick = function(e){ e.stopPropagation(); $(b.getAttribute('data-close')).hidden = true; };
+  });
+  document.addEventListener('click', function(e){
+    if (e.target.closest && !e.target.closest('.pop-panel') && !e.target.closest('.top-menu-btn') && !e.target.closest('#weekCard') && !e.target.closest('#btnWeekWeather')) {
+      $('layoutPanel').hidden = true;
+      $('skinPanel').hidden = true;
+      $('weekCard').hidden = true;
+    }
+  });
+
+  $('btnCustomDesktop').onclick = function(){ $('layoutPanel').hidden = true; openModal(-1); };
+  $('btnAddTileTop').onclick = function(){ openModal(-1); };
+  $('btnResetTiles').onclick = function(){ post({ channel:'shuPage', cmd:'navResetTiles' }); toast('已恢复默认网站'); };
+  $('btnToBigIcons').onclick = function(){ post({ channel:'shuPage', cmd:'navSetLayout', layout:'url_search' }); };
+  $('blankRestoreBtn').onclick = function(){ post({ channel:'shuPage', cmd:'navSetLayout', layout:'url_search' }); };
+  $('btnToggleNightInSkin').onclick = function(){
+    post({ channel:'shuPage', cmd:'setTheme', mode: state.night ? 'day' : 'night' });
+  };
+  $('btnUseClassicHome').onclick = function(){
+    post({ channel:'shuPage', cmd:'navUseClassic' });
+  };
+
+  // 搜索（用本地历史/默认规则处理输入）
+  function doSearch(){
+    var q = $('navSearchInput').value.trim();
+    if (!q) return;
+    post({ channel:'shuPage', cmd:'navSearchText', text:q, engine:$('navEngine').value });
+  }
+  $('navSearchBtn').onclick = doSearch;
+  $('navSearchInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') doSearch(); });
+  $('navEngine').onchange = function(){
+    var en = $('navEngine').value;
+    state.engine = en;
+    post({ channel:'shuPage', cmd:'navSetEngine', engine:en });
+  };
+
+  // 状态回执
+  window.__shuNavState = function(s){
+    if (!s || typeof s !== 'object') return;
+    state.layout = s.layout || state.layout;
+    state.tiles = Array.isArray(s.tiles) ? s.tiles : state.tiles;
+    state.preset = s.preset || state.preset;
+    state.night = !!s.night;
+    state.engine = s.engine || state.engine;
+    state.appName = s.appName || state.appName;
+    if (s.searchEngine) {
+      var opt = $('navEngine').querySelector('option[value="'+s.searchEngine+'"]');
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = s.searchEngine; opt.textContent = '默认引擎';
+        $('navEngine').appendChild(opt);
+      }
+    }
+    document.documentElement.dataset.ui = state.preset;
+    document.documentElement.dataset.theme = state.night ? 'dark' : 'light';
+    $('navBrandTitle').textContent = state.appName === '枢浏览器' ? '网址导航' : state.appName;
+    applyVisuals();
+  };
+  window.__shuThemeUpdate = function(preset, night){
+    if (preset) { state.preset = preset; document.documentElement.dataset.ui = preset; }
+    state.night = !!night;
+    document.documentElement.dataset.theme = night ? 'dark' : 'light';
+    localStorage.setItem('shuPreset', state.preset);
+    localStorage.setItem('shuNight', night ? '1' : '0');
+    renderSkins();
+  };
+
+  // 天气与本周天气（真实公开接口 Open-Meteo，失败诚实提示可重试，不编造数值）
+  var weatherCache = null;
+  var lastGeo = null;
+  function wmoInfo(code){
+    if (code === 0) return { t:'晴', i:'☀' };
+    if (code === 1) return { t:'晴间多云', i:'🌤' };
+    if (code === 2) return { t:'多云', i:'⛅' };
+    if (code === 3) return { t:'阴', i:'☁' };
+    if (code === 45 || code === 48) return { t:'雾', i:'🌫' };
+    if (code >= 51 && code <= 57) return { t:'毛毛雨', i:'🌦' };
+    if (code >= 61 && code <= 67) return { t:'雨', i:'🌧' };
+    if (code >= 71 && code <= 77) return { t:'雪', i:'❄' };
+    if (code >= 80 && code <= 82) return { t:'阵雨', i:'🌦' };
+    if (code >= 85 && code <= 86) return { t:'阵雪', i:'❄' };
+    if (code >= 95) return { t:'雷雨', i:'⛈' };
+    return { t:'晴好', i:'⛅' };
+  }
+  function renderWeather(res, city, aqi){
+    weatherCache = { res:res, city:city, aqi:aqi, ts:Date.now() };
+    try { localStorage.setItem('shuNavWeather', JSON.stringify(weatherCache)); } catch(e){}
+    $('wCity').textContent = city ? (city + '：') : '天气：';
+    $('wText').textContent = res.text;
+    $('wTemp').textContent = res.temp;
+    $('wIcon').textContent = res.icon;
+    $('wAqi').textContent = aqi ? ('良 ' + aqi) : '';
+    if (aqi) $('wAqi').style.background = aqi <= 50 ? '#eaf7ee' : (aqi <= 100 ? '#f2f8e8' : '#fff4e0');
+    $('btnRetryWeather').hidden = true;
+  }
+  function loadWeather(){
+    $('btnRetryWeather').hidden = true;
+    var ctrl = new AbortController();
+    var tm = setTimeout(function(){ ctrl.abort(); }, 9000);
+    fetch('https://ipwho.is/', { signal:ctrl.signal }).then(function(r){ return r.json(); }).then(function(g){
+      clearTimeout(tm);
+      if (!g || g.success === false) throw new Error('geo fail');
+      lastGeo = g;
+      var city = g.city || g.region || '当前城市';
+      var lat = g.latitude, lon = g.longitude;
+      var u1 = 'https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto';
+      var u2 = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude='+lat+'&longitude='+lon+'&current=us_aqi&timezone=auto';
+      return Promise.all([fetch(u1).then(function(r){return r.json();}), fetch(u2).then(function(r){return r.json();}).catch(function(){return null;})]).then(function(arr){
+        var w = arr[0];
+        var aqi = (arr[1] && arr[1].current && arr[1].current.us_aqi != null) ? Math.round(arr[1].current.us_aqi) : null;
+        var cur = (w && w.current) || {};
+        var info = wmoInfo(cur.weather_code);
+        renderWeather({ text:info.t, temp:(cur.temperature_2m != null ? Math.round(cur.temperature_2m)+'°C' : ''), icon:info.i, daily:w.daily }, city, aqi);
+      });
+    }).catch(function(){
+      clearTimeout(tm);
+      // 尝试本地缓存兜底展示并标注时间
+      var cached = null;
+      try { cached = JSON.parse(localStorage.getItem('shuNavWeather') || 'null'); } catch(e){}
+      if (cached && cached.res && Date.now() - cached.ts < 6*3600*1000) {
+        renderWeather(cached.res, cached.city, cached.aqi);
+        $('wText').textContent = cached.res.text + '（缓存）';
+      } else {
+        $('wText').textContent = '天气暂不可用';
+        $('btnRetryWeather').hidden = false;
+      }
+    });
+  }
+  $('btnRetryWeather').onclick = loadWeather;
+  $('btnWeekWeather').onclick = function(e){
+    e.stopPropagation();
+    var card = $('weekCard');
+    card.hidden = !card.hidden;
+    if (card.hidden) return;
+    if (!weatherCache || !weatherCache.res.daily) {
+      card.innerHTML = '<div class="week-title">本周天气预报</div><div style="font-size:12.5px;color:var(--n-muted);padding:8px 0;">正在获取实时天气数据…</div>';
+      if (!lastGeo) loadWeather();
+      setTimeout(function(){ renderWeekCard(); }, 3500);
+      return;
+    }
+    renderWeekCard();
+  };
+  function renderWeekCard(){
+    var card = $('weekCard');
+    if (card.hidden) return;
+    if (!weatherCache || !weatherCache.res.daily || !weatherCache.res.daily.time) {
+      card.innerHTML = '<div class="week-title">本周天气预报</div><div style="font-size:12.5px;color:var(--n-muted);padding:8px 0;">天气数据暂不可用，请点「重试」。</div>';
+      return;
+    }
+    var d = weatherCache.res.daily;
+    var names = ['周日','周一','周二','周三','周四','周五','周六'];
+    var html = '<div class="week-title">'+esc(weatherCache.city)+' · 本周天气预报</div>' +
+      '<div class="week-row head"><span>日期</span><span>星期</span><span></span><span>天气</span><span>温度</span></div>';
+    for (var i=0; i<d.time.length && i<7; i++) {
+      var info = wmoInfo(d.weather_code[i]);
+      var dt = new Date(d.time[i]+'T00:00:00');
+      var wd = i===0 ? '今天' : names[dt.getDay()];
+      html += '<div class="week-row"><span>'+esc(d.time[i].slice(5))+'</span><span>'+wd+'</span><span style="font-size:16px;">'+info.i+'</span><span>'+info.t+'</span><span>'+Math.round(d.temperature_2m_min[i])+'° / '+Math.round(d.temperature_2m_max[i])+'°</span></div>';
+    }
+    card.innerHTML = html;
+  }
+
+  // 初始化
+  window.addEventListener('DOMContentLoaded', function(){
+    renderSkins();
+    applyVisuals();
+    post({ channel:'shuPage', cmd:'navGetState' });
+    loadWeather();
+  });
+})();
+</script>
+</body>
+</html>
